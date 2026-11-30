@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore
+
+      - name: Format check
+        run: dotnet format --verify-no-changes --no-restore
+
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+      - name: Docker build api
+        run: docker build -f src/PayLedger.Api/Dockerfile -t payledger-api:ci .
+
+      - name: Docker build fakeprovider
+        run: docker build -f tools/FakeProvider/Dockerfile -t payledger-fakeprovider:ci .
