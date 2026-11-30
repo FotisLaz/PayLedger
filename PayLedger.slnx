@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PayLedger.Api/PayLedger.Api.csproj" />
+    <Project Path="src/PayLedger.Core/PayLedger.Core.csproj" />
+    <Project Path="src/PayLedger.Infrastructure/PayLedger.Infrastructure.csproj" />
+    <Project Path="src/PayLedger.Web/PayLedger.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PayLedger.IntegrationTests/PayLedger.IntegrationTests.csproj" />
+    <Project Path="tests/PayLedger.UnitTests/PayLedger.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/FakeProvider/FakeProvider.csproj" />
+  </Folder>
+</Solution>

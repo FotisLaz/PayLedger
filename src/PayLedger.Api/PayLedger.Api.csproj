@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>payledger-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PayLedger.Core\PayLedger.Core.csproj" />
+    <ProjectReference Include="..\PayLedger.Infrastructure\PayLedger.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
