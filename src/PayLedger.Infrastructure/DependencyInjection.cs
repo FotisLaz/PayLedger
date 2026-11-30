@@ -1,0 +1,29 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+using PayLedger.Infrastructure.HealthChecks;
+using PayLedger.Infrastructure.Persistence;
+
+namespace PayLedger.Infrastructure;
+
+public static class DependencyInjection
+{
+    public const string ReadyTag = "ready";
+
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services)
+    {
+        services.AddOptions<DatabaseOptions>()
+            .BindConfiguration(DatabaseOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddDbContext<PayLedgerDbContext>((sp, options) =>
+            options.UseSqlServer(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
+
+        services.AddHealthChecks()
+            .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
+
+        return services;
+    }
+}
