@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 
 using Testcontainers.MsSql;
 
@@ -13,8 +14,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        var connectionString = new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = "PayLedger" };
+
         builder.UseEnvironment("Testing");
-        builder.UseSetting("Database:ConnectionString", _sql.GetConnectionString());
+        builder.UseSetting("Database:ConnectionString", connectionString.ConnectionString);
+        builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
     }
 
     public override async ValueTask DisposeAsync()
