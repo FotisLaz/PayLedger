@@ -21,7 +21,9 @@ services:
       dockerfile: src/PayLedger.Api/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      Database__ConnectionString: "Server=sql;Database=master;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Database__ConnectionString: "Server=sql;Database=PayLedger;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Database__ApplyMigrationsOnStartup: "true"
+      Database__SeedDemoData: "true"
     ports:
       - "8080:8080"
     depends_on:
