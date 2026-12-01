@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 using PayLedger.Api.Errors;
 using PayLedger.Infrastructure;
+using PayLedger.Infrastructure.Persistence;
 
 using Scalar.AspNetCore;
 
@@ -33,5 +34,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains(DependencyInjection.ReadyTag),
 });
+
+await app.Services.InitializeDatabaseAsync();
 
 await app.RunAsync();

@@ -1,0 +1,24 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace PayLedger.Infrastructure.Persistence;
+
+public static class DatabaseInitializer
+{
+    public static async Task InitializeDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var options = scope.ServiceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+
+        if (options.ApplyMigrationsOnStartup)
+        {
+            await scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>().Database.MigrateAsync(cancellationToken);
+        }
+
+        if (options.SeedDemoData)
+        {
+            await scope.ServiceProvider.GetRequiredService<DevDataSeeder>().SeedAsync(cancellationToken);
+        }
+    }
+}

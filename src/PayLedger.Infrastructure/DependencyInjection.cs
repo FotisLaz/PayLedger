@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 using PayLedger.Infrastructure.HealthChecks;
@@ -20,6 +21,9 @@ public static class DependencyInjection
 
         services.AddDbContext<PayLedgerDbContext>((sp, options) =>
             options.UseSqlServer(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<DevDataSeeder>();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
