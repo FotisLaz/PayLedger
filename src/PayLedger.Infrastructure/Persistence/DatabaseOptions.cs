@@ -8,4 +8,8 @@ public sealed class DatabaseOptions
 
     [Required]
     public string ConnectionString { get; init; } = string.Empty;
+
+    public bool ApplyMigrationsOnStartup { get; init; }
+
+    public bool SeedDemoData { get; init; }
 }
