@@ -1,5 +1,41 @@
 using Microsoft.EntityFrameworkCore;
 
+using PayLedger.Core.Ledger;
+
 namespace PayLedger.Infrastructure.Persistence;
 
-public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> options) : DbContext(options);
+public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> options) : DbContext(options)
+{
+    public DbSet<Account> Accounts => Set<Account>();
+
+    public DbSet<LedgerTransaction> LedgerTransactions => Set<LedgerTransaction>();
+
+    public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnsureLedgerIsAppendOnly();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        EnsureLedgerIsAppendOnly();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PayLedgerDbContext).Assembly);
+
+    private void EnsureLedgerIsAppendOnly()
+    {
+        var changed = ChangeTracker.Entries()
+            .Any(e => e.Entity is LedgerEntry or LedgerTransaction
+                && e.State is EntityState.Modified or EntityState.Deleted);
+
+        if (changed)
+        {
+            throw new InvalidOperationException("Ledger transactions and entries are append-only.");
+        }
+    }
+}
