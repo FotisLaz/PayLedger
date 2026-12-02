@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+using PayLedger.Api.RateLimiting;
 
 using PayLedger.Core.Users;
 using PayLedger.Infrastructure.Users;
@@ -15,8 +18,10 @@ public sealed class AuthController(UserQueries users, TokenIssuer tokenIssuer) :
     private static readonly Lazy<string> DummyHash = new(() => PasswordHasher.Hash(Guid.NewGuid().ToString()));
 
     [HttpPost("token")]
+    [EnableRateLimiting(RateLimitPolicies.Token)]
     [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> CreateToken(TokenRequest request, CancellationToken cancellationToken)
     {
         var user = await users.FindCredentialsAsync(request.UserName, cancellationToken);

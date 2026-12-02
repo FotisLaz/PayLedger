@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using PayLedger.Api.Auth;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
+using PayLedger.Api.RateLimiting;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
 
@@ -18,6 +19,7 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddInfrastructure();
 builder.Services.AddDemoAuth();
+builder.Services.AddPayLedgerRateLimiting();
 
 var app = builder.Build();
 
@@ -30,7 +32,9 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
+// The rate limiter runs after authentication so it can partition by user.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
