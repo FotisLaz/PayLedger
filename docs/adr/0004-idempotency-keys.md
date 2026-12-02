@@ -14,7 +14,7 @@ Claim, then complete. A request first inserts an `IdempotencyRecord` with status
 
 The claim has a 30 second lease and a ClaimToken. If the process dies mid request, the key is stuck for at most 30 seconds, and then the next retry takes it over with a new token. A holder that lost its claim fails the token check when it saves and gets a 409, so money can't move twice.
 
-The fingerprint is SHA-256 of the method, the route and the bound request serialized again, so whitespace and property order don't make a different body. I store 201 and the failures that won't change on retry: 404 for the destination, and 422 for insufficient funds or a currency mismatch. Validation errors and 429 never take a claim. A 409 after the retries run out, or a 5xx, releases the claim, so nothing is stored.
+The fingerprint is SHA-256 of the method, the route and the bound request serialized again, so whitespace and property order don't make a different body. I store 201 and the failures that won't change on retry: 404 for the destination, and 422 for insufficient funds or a currency mismatch. Validation errors and 429 never take a claim. A 409 after the retries run out, or a 5xx, releases the claim, so nothing is stored. A 409 because the key is still in progress never takes a claim, and a 409 because the claim was taken over releases nothing, since the claim now belongs to the other request.
 
 Inserting inside the business transaction lost because a duplicate would wait on the key lock and then replay, so there is no way to say "in progress". Saving only on success lost because a retry couldn't tell a running request from a failed one.
 
