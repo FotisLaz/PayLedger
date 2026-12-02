@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 
 using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.Persistence;
+using PayLedger.Infrastructure.Users;
 
 namespace PayLedger.Infrastructure;
 
@@ -25,6 +26,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<DevDataSeeder>();
+        services.AddScoped<UserQueries>();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);

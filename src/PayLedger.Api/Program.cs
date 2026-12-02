@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
+using PayLedger.Api.Auth;
 using PayLedger.Api.Errors;
+using PayLedger.Api.OpenApi;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
 
@@ -13,8 +15,9 @@ builder.Services.AddProblemDetails(options =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddInfrastructure();
+builder.Services.AddDemoAuth();
 
 var app = builder.Build();
 
@@ -26,6 +29,9 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 
