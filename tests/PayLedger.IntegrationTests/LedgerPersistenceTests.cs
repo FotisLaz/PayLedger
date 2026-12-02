@@ -7,7 +7,7 @@ using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.IntegrationTests;
 
-// There are no ledger endpoints yet, so these tests use the DbContext from the API's container against real SQL Server.
+// These tests sit below the HTTP layer and use the DbContext from the API's container against real SQL Server.
 [Collection(ApiCollection.Name)]
 public class LedgerPersistenceTests(ApiFactory factory)
 {
@@ -22,6 +22,19 @@ public class LedgerPersistenceTests(ApiFactory factory)
 
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Empty(await db.Database.GetPendingMigrationsAsync(_ct));
+    }
+
+    [Fact]
+    public async Task Database_has_read_committed_snapshot_enabled()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = Db(scope);
+
+        var enabled = await db.Database
+            .SqlQuery<bool>($"SELECT is_read_committed_snapshot_on AS [Value] FROM sys.databases WHERE database_id = DB_ID()")
+            .SingleAsync(_ct);
+
+        Assert.True(enabled);
     }
 
     [Fact]

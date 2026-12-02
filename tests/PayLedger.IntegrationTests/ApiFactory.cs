@@ -34,6 +34,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:Audience", "payledger-tests");
         builder.UseSetting("Jwt:SigningKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
 
+        // Tests share one rate limit partition per user and one for all token requests. RateLimitingTests lower these.
+        builder.UseSetting("RateLimiting:TransferPermitLimit", "1000000");
+        builder.UseSetting("RateLimiting:TokenPermitLimit", "1000000");
+
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();

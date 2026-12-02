@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 using PayLedger.Api.Auth;
@@ -18,7 +19,7 @@ public static class TestUsers
     // PBKDF2 is slow on purpose, so every test user shares one hash.
     private static readonly Lazy<string> PasswordHash = new(() => PasswordHasher.Hash(Password));
 
-    public static async Task<TestUser> CreateUserAsync(this ApiFactory factory, UserRole role)
+    public static async Task<TestUser> CreateUserAsync(this WebApplicationFactory<Program> factory, UserRole role)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
@@ -31,7 +32,7 @@ public static class TestUsers
         return new TestUser(user.Id, user.UserName, Password, role);
     }
 
-    public static async Task<(HttpClient Client, TestUser User)> CreateAuthenticatedClientAsync(this ApiFactory factory, UserRole role)
+    public static async Task<(HttpClient Client, TestUser User)> CreateAuthenticatedClientAsync(this WebApplicationFactory<Program> factory, UserRole role)
     {
         var user = await factory.CreateUserAsync(role);
         var client = factory.CreateClient();
