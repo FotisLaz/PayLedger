@@ -1,6 +1,6 @@
 # PayLedger
 
-PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with idempotent money movement, optimistic concurrency, an outbox for reliable webhooks, and reconciliation that proves balances match entries. The goals are correct behaviour under failure and performance that is measured, not assumed.
+PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, and transfers between accounts that share a currency. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. It's built in steps; the Roadmap below lists what's done and what comes next.
 
 ## Features
 
@@ -18,6 +18,23 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - `Idempotency-Key` on transfers: same key and body replays the stored response, a different body is 422, a request still in progress is 409.
 - Rate limiting: transfers per user and `POST /api/v1/auth/token` per IP, answered with 429 ProblemDetails and `Retry-After`.
 - READ_COMMITTED_SNAPSHOT on the database, so reads don't block transfers.
+
+## Roadmap
+
+- [x] Step 0, skeleton: solution layout, health checks, Docker Compose and CI.
+- [x] Step 1, ledger domain: accounts, transactions and entries, EF Core migrations and seed data.
+- [x] Step 2, accounts API: demo JWT auth, account endpoints and per-user authorization.
+- [x] Step 3, transfers: double-entry transfers, optimistic concurrency, idempotency keys and rate limiting.
+- [ ] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
+- [ ] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
+- [ ] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
+- [ ] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
+- [ ] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
+- [ ] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
+- [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
+- [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
+
+Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md) and [problem types](docs/problems.md).
 
 ## Running locally
 
