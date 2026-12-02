@@ -1,9 +1,9 @@
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src/
+!tools/FakeProvider/
 **/bin/
 **/obj/
-**/.vs/
-**/.vscode/
-.git/
-.github/
-.claude/
-.env
-tests/
