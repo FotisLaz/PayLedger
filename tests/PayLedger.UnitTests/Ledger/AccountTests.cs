@@ -49,6 +49,30 @@ public class AccountTests
     }
 
     [Fact]
+    public void Account_without_an_owner_is_a_system_account()
+    {
+        var account = Account.Open("Treasury", Eur, _time);
+
+        Assert.Null(account.OwnerId);
+    }
+
+    [Fact]
+    public void Account_keeps_its_owner()
+    {
+        var ownerId = Guid.CreateVersion7();
+
+        var account = Account.Open("Savings", Eur, _time, ownerId: ownerId);
+
+        Assert.Equal(ownerId, account.OwnerId);
+    }
+
+    [Fact]
+    public void Account_rejects_an_empty_owner_id()
+    {
+        Assert.Throws<ArgumentException>(() => Account.Open("Savings", Eur, _time, ownerId: Guid.Empty));
+    }
+
+    [Fact]
     public void Account_id_is_a_version_7_guid_from_the_time_provider()
     {
         var account = Account.Open("Savings", Eur, _time);
