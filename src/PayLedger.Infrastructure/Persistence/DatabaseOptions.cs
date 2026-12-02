@@ -12,4 +12,6 @@ public sealed class DatabaseOptions
     public bool ApplyMigrationsOnStartup { get; init; }
 
     public bool SeedDemoData { get; init; }
+
+    public string? DemoUserPassword { get; init; }
 }
