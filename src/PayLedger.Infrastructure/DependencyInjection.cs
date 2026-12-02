@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
+using PayLedger.Infrastructure.Accounts;
 using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Users;
@@ -26,6 +27,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<DevDataSeeder>();
+        services.AddScoped<AccountQueries>();
         services.AddScoped<UserQueries>();
 
         services.AddHealthChecks()
