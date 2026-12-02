@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using PayLedger.Core.Ledger;
+using PayLedger.Core.Users;
 
 namespace PayLedger.Infrastructure.Persistence;
 
@@ -11,6 +12,8 @@ public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> opti
     public DbSet<LedgerTransaction> LedgerTransactions => Set<LedgerTransaction>();
 
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+
+    public DbSet<User> Users => Set<User>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
