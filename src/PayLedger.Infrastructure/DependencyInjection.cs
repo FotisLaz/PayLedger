@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 
 using PayLedger.Infrastructure.Accounts;
 using PayLedger.Infrastructure.HealthChecks;
+using PayLedger.Infrastructure.Idempotency;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Users;
 
@@ -29,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<DevDataSeeder>();
         services.AddScoped<AccountQueries>();
         services.AddScoped<UserQueries>();
+        services.AddScoped<IdempotencyStore>();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);

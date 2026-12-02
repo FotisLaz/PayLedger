@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
 using PayLedger.Core.Users;
 
@@ -14,6 +15,8 @@ public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> opti
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
 
     public DbSet<User> Users => Set<User>();
+
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
