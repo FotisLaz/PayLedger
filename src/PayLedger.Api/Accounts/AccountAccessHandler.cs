@@ -7,13 +7,20 @@ using PayLedger.Infrastructure.Accounts;
 
 namespace PayLedger.Api.Accounts;
 
+// Admins can read any account for reconciliation, but only the owner can move money out of one.
 public sealed class AccountAccessHandler : AuthorizationHandler<OperationAuthorizationRequirement, AccountDto>
 {
     protected override Task HandleRequirementAsync(
         AuthorizationHandlerContext context, OperationAuthorizationRequirement requirement, AccountDto resource)
     {
-        if (requirement.Name == AccountOperations.Read.Name
-            && (context.User.IsInRole(nameof(UserRole.Admin)) || IsOwner(context, resource)))
+        var allowed = requirement.Name switch
+        {
+            nameof(AccountOperations.Read) => context.User.IsInRole(nameof(UserRole.Admin)) || IsOwner(context, resource),
+            nameof(AccountOperations.Debit) => IsOwner(context, resource),
+            _ => false,
+        };
+
+        if (allowed)
         {
             context.Succeed(requirement);
         }
