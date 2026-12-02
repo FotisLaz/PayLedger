@@ -13,6 +13,11 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Accounts API under `/api/v1`: create an account, get an account, and list my accounts with keyset pagination.
 - Resource-based authorization: customers only see their own accounts (anyone else's is a 404), Admins see all.
 - Validation errors and auth failures returned as ProblemDetails.
+- Transfers: `POST /api/v1/transfers` moves money between two same-currency accounts as one double-entry transaction, only from an account you own.
+- Optimistic concurrency on transfers: a `rowversion` conflict is retried up to 5 times with jitter, then returns 409.
+- `Idempotency-Key` on transfers: same key and body replays the stored response, a different body is 422, a request still in progress is 409.
+- Rate limiting: transfers per user and `POST /api/v1/auth/token` per IP, answered with 429 ProblemDetails and `Retry-After`.
+- READ_COMMITTED_SNAPSHOT on the database, so reads don't block transfers.
 
 ## Running locally
 
@@ -49,7 +54,14 @@ curl -s http://localhost:8080/api/v1/accounts -H "Authorization: Bearer $TOKEN"
 curl -s -X POST http://localhost:8080/api/v1/accounts \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Savings","currency":"EUR"}'
+
+curl -s -X POST http://localhost:8080/api/v1/transfers \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"sourceAccountId":"<your account id>","destinationAccountId":"<other account id>","amount":2500,"currency":"EUR"}'
 ```
+
+Send the same `Idempotency-Key` again to get the stored response back instead of a second transfer.
 
 Amounts are `long` minor units, so `"balance": 100000` in EUR is 1,000.00.
 
