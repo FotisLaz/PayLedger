@@ -24,6 +24,8 @@ services:
       Database__ConnectionString: "Server=sql;Database=PayLedger;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
       Database__ApplyMigrationsOnStartup: "true"
       Database__SeedDemoData: "true"
+      Database__DemoUserPassword: ${DEMO_USER_PASSWORD:?Set DEMO_USER_PASSWORD in .env}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
     ports:
       - "8080:8080"
     depends_on:
