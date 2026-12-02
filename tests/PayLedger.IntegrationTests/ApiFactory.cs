@@ -15,7 +15,9 @@ namespace PayLedger.IntegrationTests;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+    private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest")
+        .WithEnvironment("MSSQL_PID", "Developer")
+        .Build();
 
     public TestClock Clock { get; } = new();
 
