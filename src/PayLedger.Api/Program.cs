@@ -4,6 +4,7 @@ using PayLedger.Api.Auth;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
 using PayLedger.Api.RateLimiting;
+using PayLedger.Api.Transfers;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
 
@@ -20,6 +21,7 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecu
 builder.Services.AddInfrastructure();
 builder.Services.AddDemoAuth();
 builder.Services.AddPayLedgerRateLimiting();
+builder.Services.AddScoped<TransferExecutor>();
 
 var app = builder.Build();
 
