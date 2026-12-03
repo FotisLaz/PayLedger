@@ -38,6 +38,19 @@ public class LedgerPersistenceTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Database_allows_snapshot_isolation()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = Db(scope);
+
+        var state = await db.Database
+            .SqlQuery<byte>($"SELECT snapshot_isolation_state AS [Value] FROM sys.databases WHERE database_id = DB_ID()")
+            .SingleAsync(_ct);
+
+        Assert.Equal(1, state);
+    }
+
+    [Fact]
     public async Task Posted_transaction_round_trips_with_balances_and_entries()
     {
         var (treasuryId, aliceId) = await CreateFundedAccountAsync(1_000_00);
