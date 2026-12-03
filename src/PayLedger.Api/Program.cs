@@ -7,6 +7,7 @@ using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
 using PayLedger.Api.Paging;
 using PayLedger.Api.RateLimiting;
+using PayLedger.Api.Reconciliation;
 using PayLedger.Api.Transfers;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
@@ -27,6 +28,7 @@ builder.Services.AddInfrastructure();
 builder.Services.AddDemoAuth();
 builder.Services.AddPayLedgerRateLimiting();
 builder.Services.AddScoped<TransferExecutor>();
+builder.Services.AddReconciliationJob();
 
 var app = builder.Build();
 
