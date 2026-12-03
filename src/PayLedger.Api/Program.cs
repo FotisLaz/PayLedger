@@ -1,8 +1,11 @@
+using System.Text.Json.Serialization;
+
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 using PayLedger.Api.Auth;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
+using PayLedger.Api.Paging;
 using PayLedger.Api.RateLimiting;
 using PayLedger.Api.Transfers;
 using PayLedger.Infrastructure;
@@ -16,7 +19,9 @@ builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
         context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-builder.Services.AddControllers();
+builder.Services
+    .AddControllers(options => options.ModelBinderProviders.Insert(0, new UtcTimestampModelBinderProvider()))
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddInfrastructure();
 builder.Services.AddDemoAuth();
