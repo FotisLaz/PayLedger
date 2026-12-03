@@ -38,6 +38,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:TransferPermitLimit", "1000000");
         builder.UseSetting("RateLimiting:TokenPermitLimit", "1000000");
 
+        // Tests run reconciliation themselves through ReconciliationJob.RunOnceAsync.
+        builder.UseSetting("Reconciliation:Enabled", "false");
+
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
@@ -56,4 +59,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 public sealed class ApiCollection : ICollectionFixture<ApiFactory>
 {
     public const string Name = "Api";
+}
+
+// Reconciliation reports global counts, so these tests never run alongside another collection.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ReconciliationCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "Reconciliation";
 }
