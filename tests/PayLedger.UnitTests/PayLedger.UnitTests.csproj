@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\PayLedger.Api\PayLedger.Api.csproj" />
     <ProjectReference Include="..\..\src\PayLedger.Core\PayLedger.Core.csproj" />
   </ItemGroup>
 

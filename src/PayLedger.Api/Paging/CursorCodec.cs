@@ -24,7 +24,10 @@ public static class CursorCodec
         cursor = null;
         Span<byte> bytes = stackalloc byte[Size];
 
+        // TryDecodeFromChars throws on characters outside the base64url alphabet, so validate first.
         if (string.IsNullOrEmpty(value)
+            || !Base64Url.IsValid(value, out var decodedLength)
+            || decodedLength != Size
             || !Base64Url.TryDecodeFromChars(value, bytes, out var written)
             || written != Size)
         {
