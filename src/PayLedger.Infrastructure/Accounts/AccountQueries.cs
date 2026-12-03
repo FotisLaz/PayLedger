@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
 using PayLedger.Core.Ledger;
+using PayLedger.Infrastructure.Paging;
 using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.Infrastructure.Accounts;
@@ -18,7 +19,7 @@ public sealed class AccountQueries(PayLedgerDbContext db)
             .Select(ToDto)
             .SingleOrDefaultAsync(cancellationToken);
 
-    public async Task<AccountPage> ListByOwnerAsync(Guid ownerId, AccountCursor? after, int limit, CancellationToken cancellationToken)
+    public async Task<KeysetPage<AccountDto>> ListByOwnerAsync(Guid ownerId, KeysetCursor? after, int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
 
@@ -29,7 +30,6 @@ public sealed class AccountQueries(PayLedgerDbContext db)
             query = query.Where(a => a.CreatedAt > after.CreatedAt || (a.CreatedAt == after.CreatedAt && a.Id.CompareTo(after.Id) > 0));
         }
 
-        // One extra row tells us whether there is a next page without a COUNT query.
         var rows = await query
             .OrderBy(a => a.CreatedAt)
             .ThenBy(a => a.Id)
@@ -37,13 +37,6 @@ public sealed class AccountQueries(PayLedgerDbContext db)
             .Select(ToDto)
             .ToListAsync(cancellationToken);
 
-        if (rows.Count <= limit)
-        {
-            return new AccountPage(rows, null);
-        }
-
-        rows.RemoveAt(limit);
-        var last = rows[^1];
-        return new AccountPage(rows, new AccountCursor(last.CreatedAt, last.Id));
+        return KeysetPage<AccountDto>.FromRows(rows, limit, a => new KeysetCursor(a.CreatedAt, a.Id));
     }
 }
