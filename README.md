@@ -1,6 +1,6 @@
 # PayLedger
 
-PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, and transfers between accounts that share a currency. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. It's built in steps; the Roadmap below lists what's done and what comes next.
+PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, paged transaction history and an Admin reconciliation check. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. It's built in steps; the Roadmap below lists what's done and what comes next.
 
 ## Features
 
@@ -18,6 +18,11 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - `Idempotency-Key` on transfers: same key and body replays the stored response, a different body is 422, a request still in progress is 409.
 - Rate limiting: transfers per user and `POST /api/v1/auth/token` per IP, answered with 429 ProblemDetails and `Retry-After`.
 - READ_COMMITTED_SNAPSHOT on the database, so reads don't block transfers.
+- Transaction history: `GET /api/v1/accounts/{id}/history`, newest first with keyset pagination, for the owner or an Admin (anyone else gets a 404).
+- History filters: UTC date range (`from` inclusive, `to` exclusive) and transaction type.
+- Reconciliation: `GET /api/v1/reconciliation` (Admin only) checks every balance against its entries and every transaction for at least two entries that sum to zero.
+- Reconciliation reads in one SNAPSHOT transaction, so transfers in flight never show up as false mismatches.
+- A background job runs reconciliation every 15 minutes and logs any mismatch as an error.
 
 ## Roadmap
 
@@ -25,7 +30,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 1, ledger domain: accounts, transactions and entries, EF Core migrations and seed data.
 - [x] Step 2, accounts API: demo JWT auth, account endpoints and per-user authorization.
 - [x] Step 3, transfers: double-entry transfers, optimistic concurrency, idempotency keys and rate limiting.
-- [ ] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
+- [x] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
 - [ ] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
 - [ ] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
 - [ ] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
@@ -34,7 +39,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
 
-Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md) and [problem types](docs/problems.md).
+Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmortems](docs/postmortems/) and [problem types](docs/problems.md).
 
 ## Running locally
 
@@ -79,6 +84,21 @@ curl -s -X POST http://localhost:8080/api/v1/transfers \
 ```
 
 Send the same `Idempotency-Key` again to get the stored response back instead of a second transfer.
+
+```bash
+curl -s "http://localhost:8080/api/v1/accounts/<your account id>/history?limit=20&type=Transfer&from=2026-12-01" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Pass the response's `nextCursor` as `cursor` to get the next page. Timestamps without an offset are read as UTC.
+
+```bash
+ADMIN_TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/token \
+  -H 'Content-Type: application/json' \
+  -d '{"userName":"admin","password":"<demo password>"}' | jq -r .accessToken)
+
+curl -s http://localhost:8080/api/v1/reconciliation -H "Authorization: Bearer $ADMIN_TOKEN"
+```
 
 Amounts are `long` minor units, so `"balance": 100000` in EUR is 1,000.00.
 
