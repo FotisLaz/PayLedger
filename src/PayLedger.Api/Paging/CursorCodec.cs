@@ -2,16 +2,16 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 
-using PayLedger.Infrastructure.Accounts;
+using PayLedger.Infrastructure.Paging;
 
-namespace PayLedger.Api.Accounts;
+namespace PayLedger.Api.Paging;
 
 // The cursor is opaque to clients: base64url of the last row's CreatedAt ticks (UTC) and its id.
-public static class AccountCursorCodec
+public static class CursorCodec
 {
     private const int Size = sizeof(long) + 16;
 
-    public static string Encode(AccountCursor cursor)
+    public static string Encode(KeysetCursor cursor)
     {
         Span<byte> bytes = stackalloc byte[Size];
         BinaryPrimitives.WriteInt64BigEndian(bytes, cursor.CreatedAt.UtcTicks);
@@ -19,7 +19,7 @@ public static class AccountCursorCodec
         return Base64Url.EncodeToString(bytes);
     }
 
-    public static bool TryDecode(string? value, [NotNullWhen(true)] out AccountCursor? cursor)
+    public static bool TryDecode(string? value, [NotNullWhen(true)] out KeysetCursor? cursor)
     {
         cursor = null;
         Span<byte> bytes = stackalloc byte[Size];
@@ -37,7 +37,7 @@ public static class AccountCursorCodec
             return false;
         }
 
-        cursor = new AccountCursor(new DateTimeOffset(ticks, TimeSpan.Zero), new Guid(bytes[sizeof(long)..]));
+        cursor = new KeysetCursor(new DateTimeOffset(ticks, TimeSpan.Zero), new Guid(bytes[sizeof(long)..]));
         return true;
     }
 }

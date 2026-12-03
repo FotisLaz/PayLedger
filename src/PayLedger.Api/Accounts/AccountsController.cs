@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using PayLedger.Api.Auth;
+using PayLedger.Api.Paging;
 using PayLedger.Core.Ledger;
 using PayLedger.Core.Users;
 using PayLedger.Infrastructure.Accounts;
+using PayLedger.Infrastructure.Paging;
 using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.Api.Accounts;
@@ -59,15 +61,15 @@ public sealed class AccountsController(
         [FromQuery] string? cursor = null,
         CancellationToken cancellationToken = default)
     {
-        AccountCursor? after = null;
-        if (cursor is not null && !AccountCursorCodec.TryDecode(cursor, out after))
+        KeysetCursor? after = null;
+        if (cursor is not null && !CursorCodec.TryDecode(cursor, out after))
         {
             ModelState.AddModelError(nameof(cursor), "The cursor is not valid.");
             return ValidationProblem(ModelState);
         }
 
         var page = await queries.ListByOwnerAsync(User.GetUserId(), after, limit, cancellationToken);
-        var nextCursor = page.Next is null ? null : AccountCursorCodec.Encode(page.Next);
+        var nextCursor = page.Next is null ? null : CursorCodec.Encode(page.Next);
         return Ok(new AccountListResponse(page.Items, nextCursor));
     }
 }
