@@ -8,6 +8,7 @@ using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.History;
 using PayLedger.Infrastructure.Idempotency;
 using PayLedger.Infrastructure.Persistence;
+using PayLedger.Infrastructure.Reconciliation;
 using PayLedger.Infrastructure.Users;
 
 namespace PayLedger.Infrastructure;
@@ -31,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<DevDataSeeder>();
         services.AddScoped<AccountQueries>();
         services.AddScoped<HistoryQueries>();
+        services.AddScoped<LedgerReconciler>();
         services.AddScoped<UserQueries>();
         services.AddScoped<IdempotencyStore>();
 
