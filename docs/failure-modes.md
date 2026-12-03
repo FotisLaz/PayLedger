@@ -31,3 +31,19 @@ What the system does when a dependency or a client misbehaves, and the test that
 - Down long enough that the claim can't be released either: the key answers 409 until its 30 second lease runs out. After that a retry takes the claim over and runs the transfer once.
 
 **Tests:** `TransferFailureTests.Transfer_is_rolled_back_when_the_database_fails_before_commit`, `Transfer_committed_before_the_connection_dropped_is_replayed_on_retry`, `Key_stays_in_progress_until_the_lease_expires_when_the_database_is_down`.
+
+## Reconciliation runs while transfers are in flight
+
+**What fails:** nothing is broken, but reconciliation reads balances and entries while transfers are committing. A naive read could see a balance before a transfer and its entries after it, and report a mismatch that isn't real.
+
+**What the system does:** every reconciliation query runs in one SNAPSHOT transaction, so the whole report reflects one committed state. An uncommitted transfer is left out, and reconciliation doesn't wait for it. A transfer that commits halfway through the run is left out of every query, not just the later ones. See ADR 0005.
+
+**Tests:** `ReconciliationTests.Reconciliation_does_not_wait_for_or_report_an_uncommitted_transfer`, `Reconciliation_sees_one_snapshot_when_a_transfer_commits_between_its_queries`, `Reconciliation_during_parallel_transfers_never_reports_a_mismatch`.
+
+## Database is down when the reconciliation job runs
+
+**What fails:** SQL Server stops answering during a scheduled reconciliation run.
+
+**What the system does:** the job logs the error and waits for the next tick, 15 minutes by default. The API keeps running, because an unhandled exception in a background service would stop the host. On shutdown the job stops quietly and doesn't log the cancellation as an error.
+
+**Tests:** `ReconciliationTests.Reconciliation_job_survives_a_database_failure_and_runs_again_next_time`, `Reconciliation_run_cancelled_by_shutdown_is_not_logged_as_an_error`, `ReconciliationJobTests.Job_stops_quietly_when_the_host_shuts_down`.
