@@ -165,6 +165,7 @@ public class AccountsApiTests(ApiFactory factory)
     [Theory]
     [InlineData("cursor=not-a-cursor")]
     [InlineData("cursor=AAAA")]
+    [InlineData("cursor=%21%21%21%21")]
     [InlineData("limit=0")]
     [InlineData("limit=101")]
     public async Task List_with_invalid_paging_returns_400(string query)
