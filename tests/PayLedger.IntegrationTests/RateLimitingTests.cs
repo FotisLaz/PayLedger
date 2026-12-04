@@ -39,6 +39,25 @@ public class RateLimitingTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Deposits_and_transfers_share_one_limit_per_user()
+    {
+        await using var limited = WithMoneyMovementLimit(2);
+        var (alice, _) = await limited.CreateAuthenticatedClientAsync(UserRole.Customer);
+        using var _ = alice;
+        var source = await limited.CreateFundedAccountAsync(alice, 100_00);
+        var destination = await alice.CreateAccountAsync("Savings");
+
+        var transfer = await alice.TransferAsync(TransfersApiTests.Body(source.Id, destination.Id, 1_00), TestLedger.NewKey());
+        var deposit = await alice.DepositAsync(TestDeposits.Body(destination.Id, 1_00), TestLedger.NewKey());
+        var overLimit = await alice.DepositAsync(TestDeposits.Body(destination.Id, 1_00), TestLedger.NewKey());
+
+        Assert.Equal(HttpStatusCode.Created, transfer.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, deposit.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, overLimit.StatusCode);
+        Assert.NotNull(overLimit.Headers.RetryAfter?.Delta);
+    }
+
+    [Fact]
     public async Task Transfer_rate_limit_is_per_user()
     {
         await using var limited = WithMoneyMovementLimit(1);
