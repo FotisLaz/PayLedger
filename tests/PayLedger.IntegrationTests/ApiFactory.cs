@@ -11,6 +11,8 @@ using PayLedger.IntegrationTests.Support;
 
 using Testcontainers.MsSql;
 
+using WireMock.Server;
+
 namespace PayLedger.IntegrationTests;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -21,7 +23,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public TestClock Clock { get; } = new();
 
-    public async ValueTask InitializeAsync() => await _sql.StartAsync(TestContext.Current.CancellationToken);
+    // Stands in for the card provider. It accepts every charge; ProviderResilienceTests start their own for failures.
+    public WireMockServer Provider { get; } = TestProvider.Start();
+
+    public string WebhookSecret { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+
+    public async ValueTask InitializeAsync()
+    {
+        TestProvider.AcceptCharges(Provider);
+        await _sql.StartAsync(TestContext.Current.CancellationToken);
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -41,6 +52,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Tests run reconciliation themselves through ReconciliationJob.RunOnceAsync.
         builder.UseSetting("Reconciliation:Enabled", "false");
 
+        // Short delays keep the provider tests fast. ProviderResilienceTests tighten the timeouts per host.
+        builder.UseSetting("Provider:BaseUrl", Provider.Url);
+        builder.UseSetting("Provider:WebhookSecret", WebhookSecret);
+        builder.UseSetting("Provider:Resilience:AttemptTimeout:Timeout", "00:00:01");
+        builder.UseSetting("Provider:Resilience:TotalRequestTimeout:Timeout", "00:00:05");
+        builder.UseSetting("Provider:Resilience:Retry:MaxRetryAttempts", "2");
+        builder.UseSetting("Provider:Resilience:Retry:Delay", "00:00:00.010");
+
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
@@ -51,6 +70,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
+        Provider.Dispose();
         await _sql.DisposeAsync();
     }
 }
