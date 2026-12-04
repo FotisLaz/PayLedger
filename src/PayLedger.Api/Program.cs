@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 using PayLedger.Api.Auth;
 using PayLedger.Api.Concurrency;
+using PayLedger.Api.Deposits;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
 using PayLedger.Api.Paging;
@@ -30,6 +31,7 @@ builder.Services.AddDemoAuth();
 builder.Services.AddPayLedgerRateLimiting();
 builder.Services.AddScoped<OptimisticRetry>();
 builder.Services.AddScoped<TransferExecutor>();
+builder.Services.AddScoped<DepositExecutor>();
 builder.Services.AddReconciliationJob();
 
 var app = builder.Build();
