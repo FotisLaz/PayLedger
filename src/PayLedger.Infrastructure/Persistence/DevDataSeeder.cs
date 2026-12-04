@@ -8,9 +8,6 @@ namespace PayLedger.Infrastructure.Persistence;
 
 public sealed class DevDataSeeder(PayLedgerDbContext db, TimeProvider timeProvider, IOptions<DatabaseOptions> options)
 {
-    // Treasury accounts stand in for money that enters from outside, so they are allowed to go negative.
-    private const long TreasuryOverdraftLimit = 1_000_000_000_00;
-
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
         if (await db.Accounts.AnyAsync(cancellationToken) || await db.Users.AnyAsync(cancellationToken))
@@ -27,8 +24,8 @@ public sealed class DevDataSeeder(PayLedgerDbContext db, TimeProvider timeProvid
         var bob = User.Register("bob", UserRole.Customer, passwordHash, timeProvider);
         var admin = User.Register("admin", UserRole.Admin, passwordHash, timeProvider);
 
-        var treasuryEur = Account.Open("Treasury EUR", eur, timeProvider, TreasuryOverdraftLimit);
-        var treasuryUsd = Account.Open("Treasury USD", usd, timeProvider, TreasuryOverdraftLimit);
+        var treasuryEur = Account.OpenSystem(SystemPurpose.Treasury, eur, timeProvider);
+        var treasuryUsd = Account.OpenSystem(SystemPurpose.Treasury, usd, timeProvider);
         var aliceEur = Account.Open("Alice EUR", eur, timeProvider, ownerId: alice.Id);
         var bobEur = Account.Open("Bob EUR", eur, timeProvider, ownerId: bob.Id);
         var aliceUsd = Account.Open("Alice USD", usd, timeProvider, ownerId: alice.Id);

@@ -4,6 +4,10 @@ public sealed class Account
 {
     public const int MaxNameLength = 100;
 
+    // System accounts stand in for money outside the ledger, such as cash at the bank or a balance the
+    // card provider owes us, so they are allowed to go negative up to this explicit limit.
+    public const long SystemOverdraftLimit = 1_000_000_000_00;
+
     private Account()
     {
         Name = null!;
@@ -24,6 +28,8 @@ public sealed class Account
 
     // Null for system accounts such as treasury, which no user owns.
     public Guid? OwnerId { get; private set; }
+
+    public SystemPurpose? SystemPurpose { get; private set; }
 
     public string Name { get; private set; }
 
@@ -50,6 +56,21 @@ public sealed class Account
 
         var now = UtcClock.Now(timeProvider);
         return new Account(Guid.CreateVersion7(now), ownerId, name.Trim(), currency, overdraftLimit, now);
+    }
+
+    public static Account OpenSystem(SystemPurpose purpose, Currency currency, TimeProvider timeProvider)
+    {
+        var name = purpose switch
+        {
+            Ledger.SystemPurpose.Treasury => "Treasury",
+            Ledger.SystemPurpose.ProviderSettlement => "Provider settlement",
+            _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Unknown system purpose."),
+        };
+
+        ArgumentNullException.ThrowIfNull(currency);
+        var account = Open($"{name} {currency}", currency, timeProvider, SystemOverdraftLimit);
+        account.SystemPurpose = purpose;
+        return account;
     }
 
     internal bool CanApply(long amount) => checked(Balance + amount) >= -OverdraftLimit;
