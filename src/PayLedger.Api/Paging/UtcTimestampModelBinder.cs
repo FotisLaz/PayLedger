@@ -39,7 +39,7 @@ public sealed class UtcTimestampModelBinder : IModelBinder
         }
         else
         {
-            bindingContext.ModelState.TryAddModelError(bindingContext.ModelName, "The value is not a valid ISO 8601 timestamp.");
+            bindingContext.ModelState.TryAddModelError(bindingContext.ModelName, "The value is not a valid timestamp.");
         }
 
         return Task.CompletedTask;
