@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 using PayLedger.Api.Auth;
+using PayLedger.Api.Concurrency;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
 using PayLedger.Api.Paging;
@@ -27,6 +28,7 @@ builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecu
 builder.Services.AddInfrastructure();
 builder.Services.AddDemoAuth();
 builder.Services.AddPayLedgerRateLimiting();
+builder.Services.AddScoped<OptimisticRetry>();
 builder.Services.AddScoped<TransferExecutor>();
 builder.Services.AddReconciliationJob();
 

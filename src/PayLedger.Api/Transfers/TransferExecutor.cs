@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using PayLedger.Api.Concurrency;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
 using PayLedger.Infrastructure.Idempotency;
@@ -10,11 +11,10 @@ namespace PayLedger.Api.Transfers;
 public sealed class TransferExecutor(
     PayLedgerDbContext db,
     IdempotencyStore idempotency,
+    OptimisticRetry retry,
     TimeProvider timeProvider,
     ILogger<TransferExecutor> logger)
 {
-    public const int MaxAttempts = 5;
-
     // Returns null when the accounts stayed busy for every attempt or the claim was taken over; the client should retry with the same key.
     // Entries, balances and the completed idempotency record are written by one SaveChanges, which is one database transaction.
     public async Task<StoredResponse?> TryExecuteAsync(
@@ -22,61 +22,41 @@ public sealed class TransferExecutor(
     {
         try
         {
-            for (var attempt = 1; ; attempt++)
-            {
-                db.ChangeTracker.Clear();
-
-                var record = await FindClaimAsync(claim, cancellationToken);
-                if (record is null)
+            var result = await retry.SaveAsync(
+                "transfer",
+                async ct =>
                 {
-                    logger.LogWarning("Idempotency claim {Key} was taken over before the transfer ran", claim.Key);
-                    return null;
-                }
+                    var record = await idempotency.FindClaimAsync(claim, ct);
+                    if (record is null)
+                    {
+                        return null;
+                    }
 
-                var outcome = await PostAsync(command, cancellationToken);
-                record.Complete(render(outcome), timeProvider);
-
-                try
-                {
-                    await db.SaveChangesAsync(cancellationToken);
+                    record.Complete(render(await PostAsync(command, ct)), timeProvider);
                     return record.Response;
-                }
-                catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is IdempotencyRecord))
-                {
-                    logger.LogWarning("Idempotency claim {Key} was taken over while the transfer ran", claim.Key);
+                },
+                cancellationToken);
+
+            switch (result.Status)
+            {
+                case SaveStatus.Saved when result.Value is null:
+                case SaveStatus.ClaimLost:
+                    logger.LogWarning("Idempotency claim {Key} was taken over before the transfer finished", claim.Key);
                     return null;
-                }
-                catch (DbUpdateConcurrencyException) when (attempt < MaxAttempts)
-                {
-                    logger.LogInformation("Concurrency conflict on transfer attempt {Attempt} of {MaxAttempts}", attempt, MaxAttempts);
-                    await Task.Delay(Backoff(attempt), timeProvider, cancellationToken);
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    logger.LogWarning("Transfer gave up after {MaxAttempts} concurrency conflicts", MaxAttempts);
-                    await ReleaseAsync(claim);
+                case SaveStatus.Conflicted:
+                    await idempotency.TryReleaseAsync(claim);
                     return null;
-                }
+                default:
+                    return result.Value;
             }
         }
         catch (Exception)
         {
             // If the commit went through before the failure, the record is completed and the release does nothing.
-            await ReleaseAsync(claim);
+            await idempotency.TryReleaseAsync(claim);
             throw;
         }
     }
-
-    // Jitter spreads out retries from requests that collided, so they don't collide again on the next attempt.
-    private static TimeSpan Backoff(int attempt) => TimeSpan.FromMilliseconds(Random.Shared.Next(10, 50) * attempt);
-
-    private Task<IdempotencyRecord?> FindClaimAsync(IdempotencyRecord claim, CancellationToken cancellationToken) =>
-        db.IdempotencyRecords.SingleOrDefaultAsync(
-            r => r.UserId == claim.UserId
-                && r.Key == claim.Key
-                && r.ClaimToken == claim.ClaimToken
-                && r.Status == IdempotencyStatus.InProgress,
-            cancellationToken);
 
     private async Task<TransferOutcome> PostAsync(TransferCommand command, CancellationToken cancellationToken)
     {
@@ -104,18 +84,6 @@ public sealed class TransferExecutor(
         catch (CurrencyMismatchException ex)
         {
             return new TransferOutcome.CurrencyMismatch(ex.Expected, ex.Actual);
-        }
-    }
-
-    private async Task ReleaseAsync(IdempotencyRecord claim)
-    {
-        try
-        {
-            await idempotency.ReleaseAsync(claim, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Could not release idempotency claim {Key}; it expires after its lease", claim.Key);
         }
     }
 }
