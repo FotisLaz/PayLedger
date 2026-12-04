@@ -13,3 +13,11 @@ Status 422. The request's currency isn't the currency of the source or destinati
 ## idempotency-key-reuse
 
 Status 422. This user already sent a different request with the same Idempotency-Key. The first request isn't affected. Use a new key for a new request. This response isn't stored.
+
+## deposit-rejected
+
+Status 422. The card provider gave a final no to the charge, meaning a 4xx other than 408 or 429. The deposit is Failed and no money moved. The response is stored under the Idempotency-Key, so a retry with the same key gets the same 422. Send a new deposit with a new key.
+
+## provider-unavailable
+
+Status 503 with `Retry-After`. The card provider timed out, kept failing, or the circuit breaker is open. The deposit stays Pending and no money moved. This response isn't stored. Retry with the same Idempotency-Key: the API asks the provider again for the same deposit with the same provider key, so the card can't be charged twice.
