@@ -27,6 +27,8 @@ services:
       Database__SeedDemoData: "true"
       Database__DemoUserPassword: ${DEMO_USER_PASSWORD:?Set DEMO_USER_PASSWORD in .env}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      Provider__BaseUrl: "http://fakeprovider:8080"
+      Provider__WebhookSecret: ${PROVIDER_WEBHOOK_SECRET:?Set PROVIDER_WEBHOOK_SECRET in .env}
     ports:
       - "8080:8080"
     depends_on:
@@ -37,6 +39,13 @@ services:
     build:
       context: .
       dockerfile: tools/FakeProvider/Dockerfile
+    environment:
+      Webhook__Url: "http://api:8080/api/v1/webhooks/provider"
+      Webhook__Secret: ${PROVIDER_WEBHOOK_SECRET:?Set PROVIDER_WEBHOOK_SECRET in .env}
+      FakeProvider__FailureRate: ${FAKEPROVIDER_FAILURE_RATE:-0}
+      FakeProvider__DeclineRate: ${FAKEPROVIDER_DECLINE_RATE:-0.1}
+      FakeProvider__Latency: ${FAKEPROVIDER_LATENCY:-00:00:00.200}
+      FakeProvider__WebhookDelay: ${FAKEPROVIDER_WEBHOOK_DELAY:-00:00:02}
     ports:
       - "8081:8080"
 
