@@ -25,7 +25,7 @@ public static class RateLimitingServiceCollectionExtensions
             options.OnRejected = WriteProblemAsync;
 
             // Partitioned per user. Anonymous requests aren't limited here, so they reach authorization and get a 401.
-            options.AddPolicy(RateLimitPolicies.Transfers, context =>
+            options.AddPolicy(RateLimitPolicies.MoneyMovement, context =>
             {
                 var userId = context.User.FindFirstValue(PayLedgerClaims.Subject);
                 if (userId is null)
@@ -34,7 +34,7 @@ public static class RateLimitingServiceCollectionExtensions
                 }
 
                 var limits = Limits(context);
-                return RateLimitPartition.GetFixedWindowLimiter(userId, _ => FixedWindow(limits.TransferPermitLimit, limits.TransferWindow));
+                return RateLimitPartition.GetFixedWindowLimiter(userId, _ => FixedWindow(limits.MoneyMovementPermitLimit, limits.MoneyMovementWindow));
             });
 
             // Partitioned per client IP, because the caller isn't authenticated yet. Behind a proxy this needs forwarded headers.
