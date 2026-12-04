@@ -1,14 +1,18 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 
+using PayLedger.Core.Idempotency;
 using PayLedger.Infrastructure.Accounts;
 using PayLedger.Infrastructure.Deposits;
 using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.History;
 using PayLedger.Infrastructure.Idempotency;
 using PayLedger.Infrastructure.Persistence;
+using PayLedger.Infrastructure.Provider;
 using PayLedger.Infrastructure.Reconciliation;
 using PayLedger.Infrastructure.Users;
 
@@ -38,10 +42,34 @@ public static class DependencyInjection
         services.AddScoped<IdempotencyStore>();
         services.AddScoped<SettlementAccounts>();
         services.AddScoped<DepositQueries>();
+        services.AddProviderClient();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
 
         return services;
+    }
+
+    private static void AddProviderClient(this IServiceCollection services)
+    {
+        services.AddOptions<ProviderOptions>()
+            .BindConfiguration(ProviderOptions.SectionName)
+            .ValidateDataAnnotations()
+            .Validate(o => o.BaseUrl is { IsAbsoluteUri: true }, $"{ProviderOptions.SectionName}:{nameof(ProviderOptions.BaseUrl)} must be an absolute URL.")
+            .ValidateOnStart();
+
+        var resilience = services
+            .AddHttpClient<ProviderClient>((sp, client) => client.BaseAddress = sp.GetRequiredService<IOptions<ProviderOptions>>().Value.BaseUrl)
+            .AddStandardResilienceHandler();
+        resilience.Configure((options, sp) =>
+            sp.GetRequiredService<IConfiguration>().GetSection(ProviderOptions.ResilienceSectionName).Bind(options));
+
+        // A deposit holds its idempotency claim while it waits for the provider. If the provider call could outlast the
+        // lease, a retry would take the claim over while the first request is still waiting.
+        services.AddOptions<HttpStandardResilienceOptions>(resilience.PipelineName)
+            .Validate(
+                o => o.TotalRequestTimeout.Timeout < IdempotencyRecord.Lease,
+                $"The provider's total request timeout must be shorter than the {IdempotencyRecord.Lease.TotalSeconds:0} second idempotency lease.")
+            .ValidateOnStart();
     }
 }
