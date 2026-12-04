@@ -21,7 +21,7 @@ namespace PayLedger.Api.Transfers;
 [ApiController]
 [Route(Route)]
 [Authorize(Roles = nameof(UserRole.Customer))]
-[EnableRateLimiting(RateLimitPolicies.Transfers)]
+[EnableRateLimiting(RateLimitPolicies.MoneyMovement)]
 public sealed class TransfersController(
     AccountQueries accounts,
     IAuthorizationService authorization,

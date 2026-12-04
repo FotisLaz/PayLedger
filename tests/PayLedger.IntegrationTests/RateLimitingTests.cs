@@ -19,7 +19,7 @@ public class RateLimitingTests(ApiFactory factory)
     [Fact]
     public async Task Transfers_over_the_limit_return_429_with_retry_after()
     {
-        await using var limited = WithTransferLimit(2);
+        await using var limited = WithMoneyMovementLimit(2);
         var (alice, _) = await limited.CreateAuthenticatedClientAsync(UserRole.Customer);
         using var _ = alice;
         var source = await limited.CreateFundedAccountAsync(alice, 100_00);
@@ -41,7 +41,7 @@ public class RateLimitingTests(ApiFactory factory)
     [Fact]
     public async Task Transfer_rate_limit_is_per_user()
     {
-        await using var limited = WithTransferLimit(1);
+        await using var limited = WithMoneyMovementLimit(1);
         var (alice, _) = await limited.CreateAuthenticatedClientAsync(UserRole.Customer);
         var (bob, _) = await limited.CreateAuthenticatedClientAsync(UserRole.Customer);
         using var _ = alice;
@@ -59,7 +59,7 @@ public class RateLimitingTests(ApiFactory factory)
     [Fact]
     public async Task Anonymous_transfer_requests_get_401_not_429()
     {
-        await using var limited = WithTransferLimit(1);
+        await using var limited = WithMoneyMovementLimit(1);
         using var client = limited.CreateClient();
         var body = TransfersApiTests.Body(Guid.NewGuid(), Guid.NewGuid(), 1_00);
 
@@ -92,8 +92,8 @@ public class RateLimitingTests(ApiFactory factory)
         Assert.NotNull(third.Headers.RetryAfter?.Delta);
     }
 
-    private WebApplicationFactory<Program> WithTransferLimit(int permitLimit) =>
+    private WebApplicationFactory<Program> WithMoneyMovementLimit(int permitLimit) =>
         factory.WithWebHostBuilder(b => b
-            .UseSetting("RateLimiting:TransferPermitLimit", permitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .UseSetting("RateLimiting:TransferWindow", "01:00:00"));
+            .UseSetting("RateLimiting:MoneyMovementPermitLimit", permitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .UseSetting("RateLimiting:MoneyMovementWindow", "01:00:00"));
 }
