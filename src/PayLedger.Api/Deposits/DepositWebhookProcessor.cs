@@ -9,7 +9,7 @@ using PayLedger.Infrastructure.Provider;
 namespace PayLedger.Api.Deposits;
 
 // Applies a verified provider event to its deposit. The processed event id, the deposit's new state, the ledger
-// entries and the balances are written by one SaveChanges, so an event takes effect exactly once.
+// entries and the balances commit in one transaction, so an event takes effect exactly once.
 public sealed class DepositWebhookProcessor(
     PayLedgerDbContext db,
     SettlementAccounts settlements,
@@ -42,12 +42,16 @@ public sealed class DepositWebhookProcessor(
 
         try
         {
-            var result = await retry.SaveAsync(
+            var result = await retry.SaveInTransactionAsync(
                 "provider webhook",
                 async ct =>
                 {
-                    var deposit = await db.Deposits.SingleAsync(d => d.Id == depositId, ct);
+                    // The event id is the first write. A concurrent delivery of the same event waits on this key and
+                    // gets a unique violation once this transaction commits, before it touches the deposit or an account.
                     db.ProcessedWebhookEvents.Add(ProcessedWebhookEvent.Record(eventId, depositId, timeProvider));
+                    await db.SaveChangesAsync(ct);
+
+                    var deposit = await db.Deposits.SingleAsync(d => d.Id == depositId, ct);
                     return await ApplyAsync(deposit, webhookEvent, settlementId, ct);
                 },
                 cancellationToken);
@@ -56,7 +60,7 @@ public sealed class DepositWebhookProcessor(
         }
         catch (DbUpdateException ex) when (SqlErrors.IsUniqueViolation(ex))
         {
-            // The only unique key this save can hit is the event id: a concurrent delivery of the same event won.
+            // A delivery of the same event committed first.
             return WebhookResult.AlreadyProcessed;
         }
     }
