@@ -1,16 +1,13 @@
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using PayLedger.Core.Idempotency;
 using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.Infrastructure.Idempotency;
 
-public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timeProvider)
+public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timeProvider, ILogger<IdempotencyStore> logger)
 {
-    private const int UniqueConstraintViolation = 2627;
-    private const int UniqueIndexViolation = 2601;
-
     // The claim commits on its own, before the work starts, so a concurrent request with the same key sees it and gets a 409.
     public async Task<IdempotencyBegin> BeginAsync(Guid userId, string key, byte[] requestHash, CancellationToken cancellationToken)
     {
@@ -22,7 +19,7 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
             await db.SaveChangesAsync(cancellationToken);
             return new IdempotencyBegin.Claimed(claim);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: UniqueConstraintViolation or UniqueIndexViolation })
+        catch (DbUpdateException ex) when (SqlErrors.IsUniqueViolation(ex))
         {
             db.ChangeTracker.Clear();
         }
@@ -46,14 +43,32 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
         };
     }
 
-    // Best effort: if this fails too, the claim expires after its lease.
-    public Task ReleaseAsync(IdempotencyRecord claim, CancellationToken cancellationToken) =>
-        db.IdempotencyRecords
-            .Where(r => r.UserId == claim.UserId
+    // Tracked, so the caller can complete it in the same SaveChanges as its work. Null when another request took the claim over.
+    public Task<IdempotencyRecord?> FindClaimAsync(IdempotencyRecord claim, CancellationToken cancellationToken) =>
+        db.IdempotencyRecords.SingleOrDefaultAsync(
+            r => r.UserId == claim.UserId
                 && r.Key == claim.Key
                 && r.ClaimToken == claim.ClaimToken
-                && r.Status == IdempotencyStatus.InProgress)
-            .ExecuteDeleteAsync(cancellationToken);
+                && r.Status == IdempotencyStatus.InProgress,
+            cancellationToken);
+
+    // Best effort and never cancelled by the caller: if this fails too, the claim expires after its lease.
+    public async Task TryReleaseAsync(IdempotencyRecord claim)
+    {
+        try
+        {
+            await db.IdempotencyRecords
+                .Where(r => r.UserId == claim.UserId
+                    && r.Key == claim.Key
+                    && r.ClaimToken == claim.ClaimToken
+                    && r.Status == IdempotencyStatus.InProgress)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not release idempotency claim {Key}; it expires after its lease", claim.Key);
+        }
+    }
 
     private async Task<IdempotencyBegin> ReclaimAsync(IdempotencyRecord expired, CancellationToken cancellationToken)
     {
