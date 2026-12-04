@@ -1,6 +1,6 @@
 # PayLedger
 
-PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, paged transaction history and an Admin reconciliation check. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. It's built in steps; the Roadmap below lists what's done and what comes next.
+PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, card deposits through a fake external processor with signed webhooks, paged transaction history and an Admin reconciliation check. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. Deposits use the deposit id as the processor's idempotency key, so a retry or a timeout can't charge a card twice. It's built in steps; the Roadmap below lists what's done and what comes next.
 
 ## Features
 
@@ -16,13 +16,19 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Transfers: `POST /api/v1/transfers` moves money between two same-currency accounts as one double-entry transaction, only from an account you own.
 - Optimistic concurrency on transfers: a `rowversion` conflict is retried up to 5 times with jitter, then returns 409.
 - `Idempotency-Key` on transfers: same key and body replays the stored response, a different body is 422, a request still in progress is 409.
-- Rate limiting: transfers per user and `POST /api/v1/auth/token` per IP, answered with 429 ProblemDetails and `Retry-After`.
+- Rate limiting: transfers and deposits share one limit per user, and `POST /api/v1/auth/token` is limited per IP. Both answer with 429 ProblemDetails and `Retry-After`.
 - READ_COMMITTED_SNAPSHOT on the database, so reads don't block transfers.
 - Transaction history: `GET /api/v1/accounts/{id}/history`, newest first with keyset pagination, for the owner or an Admin (anyone else gets a 404).
 - History filters: UTC date range (`from` inclusive, `to` exclusive) and transaction type.
 - Reconciliation: `GET /api/v1/reconciliation` (Admin only) checks every balance against its entries and every transaction for at least two entries that sum to zero.
 - Reconciliation reads in one SNAPSHOT transaction, so transfers in flight never show up as false mismatches.
 - A background job runs reconciliation every 15 minutes and logs any mismatch as an error.
+- Deposits: `POST /api/v1/deposits` (Customer, own account) stores a Pending deposit, then charges the card provider with the deposit id as its idempotency key, and returns 202.
+- `GET /api/v1/deposits/{id}` shows a deposit's current status to the account owner or an Admin.
+- Provider client with the standard resilience handler: per-attempt and total timeouts, retries with jitter and a circuit breaker. An outage leaves the deposit Pending and returns 503, and a retry with the same key reuses the deposit.
+- Signed provider webhook `POST /api/v1/webhooks/provider`: HMAC-SHA256 over timestamp and body, a 5 minute tolerance, and each event applied exactly once.
+- A successful deposit posts a double-entry Deposit transaction that credits the account and debits a per-currency provider settlement account. History and reconciliation include it.
+- FakeProvider simulates the card processor: idempotent `POST /charges`, configurable latency, failure and decline rates, and signed webhooks that are retried on failure.
 
 ## Roadmap
 
@@ -31,7 +37,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 2, accounts API: demo JWT auth, account endpoints and per-user authorization.
 - [x] Step 3, transfers: double-entry transfers, optimistic concurrency, idempotency keys and rate limiting.
 - [x] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
-- [ ] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
+- [x] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
 - [ ] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
 - [ ] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
 - [ ] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
@@ -46,7 +52,7 @@ Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmor
 Prerequisites: .NET 10 SDK and Docker.
 
 ```bash
-cp .env.example .env        # then set MSSQL_SA_PASSWORD, JWT_SIGNING_KEY and DEMO_USER_PASSWORD
+cp .env.example .env        # then set MSSQL_SA_PASSWORD, JWT_SIGNING_KEY, DEMO_USER_PASSWORD and PROVIDER_WEBHOOK_SECRET
 docker compose up -d --build
 curl http://localhost:8080/health/ready
 ```
@@ -59,6 +65,7 @@ To run the API outside Docker against the compose SQL Server:
 dotnet user-secrets set "Database:ConnectionString" "Server=localhost,1433;Database=PayLedger;User Id=sa;Password=<password>;TrustServerCertificate=True" --project src/PayLedger.Api
 dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -base64 48)" --project src/PayLedger.Api
 dotnet user-secrets set "Database:DemoUserPassword" "<demo password>" --project src/PayLedger.Api
+dotnet user-secrets set "Provider:WebhookSecret" "<same value as PROVIDER_WEBHOOK_SECRET>" --project src/PayLedger.Api
 dotnet run --project src/PayLedger.Api
 ```
 
@@ -84,6 +91,17 @@ curl -s -X POST http://localhost:8080/api/v1/transfers \
 ```
 
 Send the same `Idempotency-Key` again to get the stored response back instead of a second transfer.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/deposits \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"accountId":"<your account id>","amount":5000,"currency":"EUR"}'
+
+curl -s http://localhost:8080/api/v1/deposits/<deposit id> -H "Authorization: Bearer $TOKEN"
+```
+
+A deposit answers 202 with status `Pending`. About 2 seconds later FakeProvider calls the webhook, and the GET shows `Succeeded`, or `Failed` for the 10% of charges it declines. Set `FAKEPROVIDER_FAILURE_RATE=1` in `.env` to see the 503 when the provider is down.
 
 ```bash
 curl -s "http://localhost:8080/api/v1/accounts/<your account id>/history?limit=20&type=Transfer&from=2026-12-01" \
