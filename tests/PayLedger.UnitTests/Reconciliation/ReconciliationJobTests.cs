@@ -22,7 +22,11 @@ public class ReconciliationJobTests
         await job.StartAsync(TestContext.Current.CancellationToken);
         await job.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.True(job.ExecuteTask?.IsCompletedSuccessfully);
+        // If StopAsync wins the race with the task that runs ExecuteAsync, that task ends as canceled instead of completed.
+        // Either way it must not fault, and nothing may be logged.
+        Assert.NotNull(job.ExecuteTask);
+        Assert.True(job.ExecuteTask.IsCompleted);
+        Assert.False(job.ExecuteTask.IsFaulted);
         Assert.Empty(logger.Entries);
     }
 
