@@ -49,11 +49,32 @@ public class AccountTests
     }
 
     [Fact]
-    public void Account_without_an_owner_is_a_system_account()
+    public void Account_without_an_owner_is_not_a_system_account_unless_opened_as_one()
     {
         var account = Account.Open("Treasury", Eur, _time);
 
         Assert.Null(account.OwnerId);
+        Assert.Null(account.SystemPurpose);
+    }
+
+    [Theory]
+    [InlineData(SystemPurpose.Treasury, "Treasury EUR")]
+    [InlineData(SystemPurpose.ProviderSettlement, "Provider settlement EUR")]
+    public void System_account_has_no_owner_and_the_system_overdraft_limit(SystemPurpose purpose, string name)
+    {
+        var account = Account.OpenSystem(purpose, Eur, _time);
+
+        Assert.Null(account.OwnerId);
+        Assert.Equal(purpose, account.SystemPurpose);
+        Assert.Equal(Account.SystemOverdraftLimit, account.OverdraftLimit);
+        Assert.Equal(name, account.Name);
+        Assert.Equal(Eur, account.Currency);
+    }
+
+    [Fact]
+    public void System_account_rejects_an_unknown_purpose()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Account.OpenSystem((SystemPurpose)99, Eur, _time));
     }
 
     [Fact]
