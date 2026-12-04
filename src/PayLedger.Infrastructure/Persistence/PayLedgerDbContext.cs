@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using PayLedger.Core.Deposits;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
 using PayLedger.Core.Users;
@@ -17,6 +18,10 @@ public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> opti
     public DbSet<User> Users => Set<User>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    public DbSet<Deposit> Deposits => Set<Deposit>();
+
+    public DbSet<ProcessedWebhookEvent> ProcessedWebhookEvents => Set<ProcessedWebhookEvent>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

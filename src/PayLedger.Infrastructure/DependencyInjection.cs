@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 using PayLedger.Infrastructure.Accounts;
+using PayLedger.Infrastructure.Deposits;
 using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.History;
 using PayLedger.Infrastructure.Idempotency;
@@ -35,6 +36,8 @@ public static class DependencyInjection
         services.AddScoped<LedgerReconciler>();
         services.AddScoped<UserQueries>();
         services.AddScoped<IdempotencyStore>();
+        services.AddScoped<SettlementAccounts>();
+        services.AddScoped<DepositQueries>();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
