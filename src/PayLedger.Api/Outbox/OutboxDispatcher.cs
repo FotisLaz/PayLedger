@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 
 using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Outbox;
+using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Webhooks;
 
 namespace PayLedger.Api.Outbox;
@@ -59,6 +60,15 @@ public sealed class OutboxDispatcher(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (Exception ex) when (SqlErrors.ErrorNumber(ex) is { } sqlError)
+        {
+            logger.LogError(
+                "Outbox dispatch failed with {ErrorType} (SQL error {SqlError}); the next run is in {Interval}",
+                ex.GetType().Name,
+                sqlError,
+                options.Value.PollInterval);
+            return null;
         }
         catch (Exception ex)
         {

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 
+using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Reconciliation;
 
 namespace PayLedger.Api.Reconciliation;
@@ -46,6 +47,15 @@ public sealed class ReconciliationJob(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (Exception ex) when (SqlErrors.ErrorNumber(ex) is { } sqlError)
+        {
+            logger.LogError(
+                "Reconciliation run failed with {ErrorType} (SQL error {SqlError}); the next run is in {Interval}",
+                ex.GetType().Name,
+                sqlError,
+                options.Value.Interval);
+            return null;
         }
         catch (Exception ex)
         {
