@@ -297,6 +297,53 @@ public class OutboxDispatcherTests(ApiFactory factory)
         }
     }
 
+    // The first expansion is paused right after its claim statement, with its transaction still open. A second
+    // dispatcher must claim other messages instead of finding every pending row locked.
+    [Fact]
+    public async Task Second_dispatcher_expands_other_messages_while_a_claim_is_held_open()
+    {
+        await factory.EnqueueEventsAsync(10);
+        var hook = new CommandHook();
+        await using var first = factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(hook))));
+        var secondExpanded = -1;
+        hook.Arm(
+            sql => sql.Contains("UPDATE batch SET", StringComparison.Ordinal) && sql.Contains("[OutboxMessages]", StringComparison.Ordinal),
+            async () =>
+            {
+                await using var second = factory.Services.CreateAsyncScope();
+                secondExpanded = await second.ServiceProvider.GetRequiredService<OutboxStore>().ExpandAsync(5, Lease, _ct);
+            });
+
+        await using var scope = first.Services.CreateAsyncScope();
+        var firstExpanded = await scope.ServiceProvider.GetRequiredService<OutboxStore>().ExpandAsync(5, Lease, _ct);
+
+        Assert.Equal(5, firstExpanded);
+        Assert.Equal(5, secondExpanded);
+    }
+
+    // The same for deliveries: a claim held open in a transaction must leave the other due deliveries claimable.
+    [Fact]
+    public async Task Second_dispatcher_claims_other_deliveries_while_a_claim_is_held_open()
+    {
+        await using var subscriber = await TestSubscriber.StartAsync(factory);
+        await factory.EnqueueEventsAsync(10);
+        await factory.ExpandAsync();
+
+        await using var firstScope = factory.Services.CreateAsyncScope();
+        var db = firstScope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
+        await using var held = await db.Database.BeginTransactionAsync(_ct);
+        var first = await firstScope.ServiceProvider.GetRequiredService<OutboxStore>().ClaimDeliveriesAsync(5, Lease, _ct);
+
+        await using var secondScope = factory.Services.CreateAsyncScope();
+        var second = await secondScope.ServiceProvider.GetRequiredService<OutboxStore>().ClaimDeliveriesAsync(5, Lease, _ct);
+        await held.RollbackAsync(_ct);
+
+        Assert.Equal(5, first.Count);
+        Assert.Equal(5, second.Count);
+        Assert.Empty(first.Select(c => c.Delivery.Id).Intersect(second.Select(c => c.Delivery.Id)));
+    }
+
     [Fact]
     public async Task Delivery_for_a_deactivated_subscription_is_cancelled_without_sending()
     {
