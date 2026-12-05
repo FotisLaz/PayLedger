@@ -231,7 +231,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What the system does:**
 - The POST isn't cancelled with the page, so the transfer finishes on the API instead of being cut off halfway.
-- Idempotency-Keys are kept per session for an hour, not per circuit. The same values get the same key until a final answer (201, 400, 404 or 422) has been shown on a connected circuit. If the answer arrived while the circuit was down, sending the same values again reuses the key, and the API replays it as "Already sent".
+- Idempotency-Keys are kept per session for an hour, not per circuit. The same values get the same key until a final answer (201, 400, 404 or 422) has been shown on a connected circuit. If the answer arrived while the circuit was down, sending the same values again reuses the key, and the API replays it as "Already sent". That holds for the whole hour because the API keeps a completed idempotency record forever: there is no retention or cleanup job yet, and the only delete removes an unfinished claim (ADR 0004).
 - A short disconnect that reconnects to the same circuit keeps the page, its values and its key.
 
 **Tests:** `TransferKeyStoreTests.Same_values_reuse_the_key_while_the_outcome_is_unknown`, `Same_values_after_a_definite_answer_was_seen_get_a_new_key`, `Key_expires_an_hour_after_it_was_made`, `NewTransferTests.Answer_that_arrives_while_the_circuit_is_down_keeps_the_key_for_the_same_values`, `Replayed_transfer_says_no_money_moved_again`. The disconnect is simulated through the circuit handler in bUnit; a real dropped WebSocket isn't automated.
