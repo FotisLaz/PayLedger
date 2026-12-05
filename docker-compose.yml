@@ -29,6 +29,10 @@ services:
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
       Provider__BaseUrl: "http://fakeprovider:8080"
       Provider__WebhookSecret: ${PROVIDER_WEBHOOK_SECRET:?Set PROVIDER_WEBHOOK_SECRET in .env}
+      # Lets the API call FakeProvider's /subscriber over http inside the compose network. Nowhere else allows this.
+      Webhooks__InsecureHostAllowlist__0: "fakeprovider"
+      Webhooks__DemoSubscriber__Url: "http://fakeprovider:8080/subscriber"
+      Webhooks__DemoSubscriber__Secret: ${WEBHOOK_SUBSCRIBER_SECRET:?Set WEBHOOK_SUBSCRIBER_SECRET in .env}
     ports:
       - "8080:8080"
     depends_on:
@@ -46,6 +50,8 @@ services:
       FakeProvider__DeclineRate: ${FAKEPROVIDER_DECLINE_RATE:-0.1}
       FakeProvider__Latency: ${FAKEPROVIDER_LATENCY:-00:00:00.200}
       FakeProvider__WebhookDelay: ${FAKEPROVIDER_WEBHOOK_DELAY:-00:00:02}
+      Subscriber__Secret: ${WEBHOOK_SUBSCRIBER_SECRET:?Set WEBHOOK_SUBSCRIBER_SECRET in .env}
+      Subscriber__FailureRate: ${FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE:-0}
     ports:
       - "8081:8080"
 
