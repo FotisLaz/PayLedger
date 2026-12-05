@@ -438,6 +438,45 @@ public class OutboxDispatcherTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Dispatcher_run_with_the_database_unreachable_logs_an_error_without_sql_server_text()
+    {
+        var logs = new CapturingLoggerProvider();
+        await using var host = factory.WithWebHostBuilder(b => b
+            .UseUnreachableDatabase()
+            .ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+
+        var failed = await host.Services.GetRequiredService<OutboxDispatcher>().RunOnceAsync(_ct);
+
+        Assert.Null(failed);
+        var error = Assert.Single(logs.For<OutboxDispatcher>(), l => l.Level >= LogLevel.Warning);
+        Assert.Equal(LogLevel.Error, error.Level);
+        Assert.Null(error.Exception);
+        Assert.Contains("SqlException", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("network", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Dispatcher_run_that_fails_with_a_non_sql_exception_logs_it_with_the_exception()
+    {
+        var logs = new CapturingLoggerProvider();
+        var faults = new FaultInjector();
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILoggerProvider>(logs);
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(faults.Interceptors));
+        }));
+
+        faults.FailCommands(
+            sql => sql.Contains("[OutboxMessages]", StringComparison.Ordinal),
+            once: true,
+            () => new InvalidOperationException("A bug in our code."));
+        var failed = await host.Services.GetRequiredService<OutboxDispatcher>().RunOnceAsync(_ct);
+
+        Assert.Null(failed);
+        Assert.Contains(logs.For<OutboxDispatcher>(), l => l.Level == LogLevel.Error && l.Exception is InvalidOperationException);
+    }
+
+    [Fact]
     public async Task Delivery_logs_never_contain_the_secret_or_the_signature()
     {
         var logs = new CapturingLoggerProvider();
