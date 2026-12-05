@@ -16,6 +16,7 @@ using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Provider;
 using PayLedger.Infrastructure.Reconciliation;
 using PayLedger.Infrastructure.Users;
+using PayLedger.Infrastructure.Webhooks;
 
 namespace PayLedger.Infrastructure;
 
@@ -45,11 +46,21 @@ public static class DependencyInjection
         services.AddScoped<DepositQueries>();
         services.AddScoped<OutboxWriter>();
         services.AddProviderClient();
+        services.AddWebhookSubscriptions();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
 
         return services;
+    }
+
+    private static void AddWebhookSubscriptions(this IServiceCollection services)
+    {
+        services.AddOptions<WebhookOptions>()
+            .BindConfiguration(WebhookOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<WebhookOptions>, WebhookOptionsValidator>();
+        services.AddSingleton<SubscriberUrlPolicy>();
     }
 
     private static void AddProviderClient(this IServiceCollection services)
