@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using PayLedger.Core.Deposits;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
+using PayLedger.Core.Outbox;
 using PayLedger.Core.Users;
+using PayLedger.Core.Webhooks;
 
 namespace PayLedger.Infrastructure.Persistence;
 
@@ -22,6 +24,12 @@ public sealed class PayLedgerDbContext(DbContextOptions<PayLedgerDbContext> opti
     public DbSet<Deposit> Deposits => Set<Deposit>();
 
     public DbSet<ProcessedWebhookEvent> ProcessedWebhookEvents => Set<ProcessedWebhookEvent>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+
+    public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
