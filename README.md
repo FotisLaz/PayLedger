@@ -42,7 +42,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Each webhook delivery attempt is its own trace with a span link back to the request that wrote the event (stored on the outbox message).
 - Metrics: `transfers_total` by outcome, `transfer_conflicts_total`, and `outbox_pending` by stage.
 - A dead telemetry backend doesn't slow requests, and each flush on shutdown gives up after 3 seconds (8.6 s in total in the test).
-- Blazor dashboard (MudBlazor) on `127.0.0.1:8082`: login, my accounts, account history with keyset paging, a transfer form and an Admin reconciliation page.
+- Blazor dashboard (MudBlazor) on http://localhost:8082 (bound to 127.0.0.1): login, my accounts, account history with keyset paging, a transfer form and an Admin reconciliation page.
 - Dashboard login is a static SSR form with antiforgery. The API token stays in server memory, and the browser only gets an HttpOnly, Secure, SameSite=Strict session cookie (ADR 0011).
 - An expired session or an API 401 sends the user to the login page with a message, not to an error page.
 - Transfer form: amounts typed as `25.00` and turned into minor units without floating point, one `Idempotency-Key` per submission that a retry reuses, and replays shown as "Already sent".
@@ -79,7 +79,7 @@ curl http://localhost:8080/health/ready
 
 API docs (Development): http://localhost:8080/scalar/v1
 
-Dashboard: http://localhost:8082. Sign in as `alice`, `bob` or `admin` with `DEMO_USER_PASSWORD`. Use `localhost`, not `127.0.0.1`: the session cookie is Secure, and browsers only accept that over plain http on localhost. To send money to Bob, sign in as `bob` in a private window and copy his account id from My accounts, then paste it as "To account id". The dashboard has no secrets of its own. To run it outside Docker against the compose API: `dotnet run --project src/PayLedger.Web`.
+Dashboard: http://localhost:8082. Sign in as `alice`, `bob` or `admin` with `DEMO_USER_PASSWORD`. Use `localhost`, which is what was tested: the session cookie is Secure, and plain http was only checked on localhost. To send money to Bob, sign in as `bob` in a private window and copy his account id from My accounts, then paste it as "To account id". The dashboard has no secrets of its own. To run it outside Docker against the compose API: `dotnet run --project src/PayLedger.Web`.
 
 To run the API outside Docker against the compose SQL Server:
 
