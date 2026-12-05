@@ -3,6 +3,7 @@ using System.Security.Claims;
 using AngleSharp.Dom;
 
 using Bunit;
+using Bunit.TestDoubles;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Caching.Memory;
@@ -42,14 +43,16 @@ public abstract class DashboardContext : BunitContext, IAsyncLifetime
             new HttpClient(Api) { BaseAddress = new Uri("https://api.test/") }, sp.GetRequiredService<ApiSession>()));
 
         // Both of these read from the service provider, so they come after every registration.
-        var authorization = AddAuthorization();
-        authorization.SetAuthorized("alice");
-        authorization.SetRoles("Customer");
-        authorization.SetClaims(new Claim(SessionClaims.SessionId, SessionId));
+        Authorization = AddAuthorization();
+        Authorization.SetAuthorized("alice");
+        Authorization.SetRoles("Customer");
+        Authorization.SetClaims(new Claim(SessionClaims.SessionId, SessionId));
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
 
     protected StubApi Api { get; } = new();
+
+    protected BunitAuthorizationContext Authorization { get; }
 
     protected TransferKeyStore Keys { get; } = new(TimeProvider.System);
 
