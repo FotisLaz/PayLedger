@@ -41,7 +41,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Logs carry TraceId and SpanId, and ProblemDetails `traceId` is the request's trace id.
 - Each webhook delivery attempt is its own trace with a span link back to the request that wrote the event (stored on the outbox message).
 - Metrics: `transfers_total` by outcome, `transfer_conflicts_total`, and `outbox_pending` by stage.
-- A dead telemetry backend doesn't slow requests, and shutdown stays bounded by a 3 second export timeout.
+- A dead telemetry backend doesn't slow requests, and each flush on shutdown gives up after 3 seconds (8.6 s in total in the test).
 
 ## Roadmap
 
