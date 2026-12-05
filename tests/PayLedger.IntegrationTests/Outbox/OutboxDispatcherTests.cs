@@ -350,6 +350,29 @@ public class OutboxDispatcherTests(ApiFactory factory)
         Assert.Empty(first.Select(c => c.Delivery.Id).Intersect(second.Select(c => c.Delivery.Id)));
     }
 
+    // A delivery can only fail once it is claimed, and only the claim SQL claims, so the cut is checked through the store.
+    [Fact]
+    public async Task Long_error_is_cut_to_the_limit_when_an_attempt_fails()
+    {
+        await using var subscriber = await TestSubscriber.StartAsync(factory);
+        var eventId = (await factory.EnqueueEventsAsync(1))[0];
+        await factory.ExpandAsync();
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<OutboxStore>();
+            var claimed = Assert.Single(
+                await store.ClaimDeliveriesAsync(100, Lease, _ct), c => c.EventId == eventId && c.Delivery.SubscriptionId == subscriber.SubscriptionId);
+            claimed.Delivery.RecordFailure(new string('e', WebhookDelivery.MaxErrorLength + 100), new DeliveryRetryPolicy(3, BaseDelay, Lease), 0, factory.Clock);
+            Assert.True(await store.SaveAttemptAsync(claimed.Delivery, _ct));
+        }
+
+        var stored = await factory.DeliveryAsync(eventId, subscriber);
+        Assert.Equal(WebhookDelivery.MaxErrorLength, stored.LastError!.Length);
+        Assert.Equal(WebhookDeliveryStatus.Pending, stored.Status);
+        Assert.Equal(1, stored.Attempts);
+    }
+
     [Fact]
     public async Task Delivery_for_a_deactivated_subscription_is_cancelled_without_sending()
     {
