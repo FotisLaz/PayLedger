@@ -296,6 +296,20 @@ public class TelemetryTests(ApiFactory factory)
         Assert.DoesNotContain(spans, s => s.GetTagItem("db.system.name") is not null && s.ParentSpanId == default);
     }
 
+    [Fact]
+    public async Task Dispatcher_run_with_nothing_to_do_exports_no_per_command_ef_logs()
+    {
+        var capture = new TelemetryCapture();
+        await using var host = capture.Attach(factory);
+        var dispatcher = host.Services.GetRequiredService<OutboxDispatcher>();
+        await dispatcher.RunOnceAsync(_ct);
+
+        await dispatcher.RunOnceAsync(_ct);
+
+        Assert.NotEmpty(capture.Logs);
+        Assert.DoesNotContain(capture.Logs, l => l.Category == "Microsoft.EntityFrameworkCore.Database.Command" && l.Level <= LogLevel.Information);
+    }
+
     private static async Task<(HttpClient Client, Guid EventId)> TransferEventAsync(WebApplicationFactory<Program> host)
     {
         var (client, _) = await host.CreateAuthenticatedClientAsync(UserRole.Customer);
