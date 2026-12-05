@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddFakeProviderTelemetry();
+
 builder.Services.AddProblemDetails();
 builder.Services.AddOptions<FakeProviderOptions>()
     .BindConfiguration(FakeProviderOptions.SectionName)
