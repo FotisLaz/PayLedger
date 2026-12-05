@@ -12,17 +12,23 @@ public static class SqlErrors
     public static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: UniqueConstraintViolation or UniqueIndexViolation };
 
+    public static bool IsDeadlock(Exception exception) => FindSqlException(exception) is { Number: DeadlockVictim };
+
+    // SQL Server's message text can carry row values, such as the key of a duplicate row, so a log describes a SQL
+    // failure by its error number instead of attaching the exception. Null when the failure didn't come from SQL Server.
+    public static int? ErrorNumber(Exception exception) => FindSqlException(exception)?.Number;
+
     // EF Core wraps errors it considers transient, so the SqlException can be a few levels down.
-    public static bool IsDeadlock(Exception exception)
+    private static SqlException? FindSqlException(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is SqlException { Number: DeadlockVictim })
+            if (current is SqlException sql)
             {
-                return true;
+                return sql;
             }
         }
 
-        return false;
+        return null;
     }
 }

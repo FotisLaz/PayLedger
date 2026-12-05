@@ -64,6 +64,13 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
                     && r.Status == IdempotencyStatus.InProgress)
                 .ExecuteDeleteAsync(CancellationToken.None);
         }
+        catch (Exception ex) when (SqlErrors.ErrorNumber(ex) is { } sqlError)
+        {
+            logger.LogWarning(
+                "Could not release an idempotency claim because of {ErrorType} (SQL error {SqlError}); it expires after its lease",
+                ex.GetType().Name,
+                sqlError);
+        }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not release an idempotency claim; it expires after its lease");

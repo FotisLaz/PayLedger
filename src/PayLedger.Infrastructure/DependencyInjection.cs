@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using PayLedger.Core.Idempotency;
@@ -36,8 +38,14 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<DatabaseOptions>, DatabaseOptionsValidator>();
 
-        services.AddDbContext<PayLedgerDbContext>((sp, options) =>
-            options.UseSqlServer(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
+        // EF Core logs a failed command or save at Error with SQL Server's message, which can hold row values: a
+        // replayed Idempotency-Key is a duplicate key, and its value is in the message. Callers either handle these
+        // errors or log them themselves without the message, so EF's own copy goes to Debug.
+        services.AddDbContext<PayLedgerDbContext>((sp, options) => options
+            .UseSqlServer(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString)
+            .ConfigureWarnings(w => w.Log(
+                (CoreEventId.SaveChangesFailed, LogLevel.Debug),
+                (RelationalEventId.CommandError, LogLevel.Debug))));
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<DevDataSeeder>();
