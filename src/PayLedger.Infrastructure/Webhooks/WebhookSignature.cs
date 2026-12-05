@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace PayLedger.Infrastructure.Provider;
+namespace PayLedger.Infrastructure.Webhooks;
 
 public enum WebhookVerification
 {
