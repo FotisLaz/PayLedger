@@ -18,5 +18,5 @@ The EF Core package lost because it only exists as a prerelease (1.21.0-beta.2),
 
 - Spans are per SQL command, not per EF operation, so one `SaveChanges` with a batch shows as one command span.
 - Background work, such as the outbox count or reconciliation, has no database spans unless it starts a span of its own on purpose.
-- Raw ADO calls, like the health check, are traced the same way as EF's.
-- If the EF Core package goes stable, it can replace SqlClient without touching anything else.
+- SQL that doesn't go through EF is traced the same way, as long as it runs under a span. The health check's query isn't, because /health/* has no span.
+- If the EF Core package goes stable, switching only touches the telemetry setup, the span filter and the secrets test.
