@@ -204,3 +204,42 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What the system does:** the monitor logs a warning with the exception type and SQL error number, and the gauge reports nothing until the next count works, rather than the last number. It counts at startup and then every 15 seconds per instance (`Telemetry:OutboxPendingInterval`), with one query. Both halves read only the filtered pending indexes: 2 logical reads each right after the index was built, and about 120 to 130 after more churn, at 200,000 processed messages and deliveries, against about 23,700 when the message half scanned the clustered index before `ProcessedAt` was included (postmortem from 2026-12-05). Every instance reports the same global count, so a dashboard or an alert has to aggregate instances with max, not sum.
 
 **Tests:** `OutboxPendingTests.Outbox_pending_reports_nothing_after_a_failed_count`, `Outbox_pending_is_counted_at_startup_without_waiting_for_an_interval`, and `OutboxQueryPlanTests.Pending_count_reads_only_the_pending_rows_of_a_large_outbox` for the cost of the count.
+
+## Dashboard: API is down or slow
+
+**What fails:** the API refuses connections, takes longer than the attempt timeout, or answers 5xx while the dashboard calls it.
+
+**What the system does:**
+- The typed client uses the standard resilience handler: 5 seconds per attempt, 15 in total, 2 retries with jitter, then a circuit breaker. 429 is neither retried nor counted by the breaker, because the breaker is shared by every dashboard user and a 429 is one user's rate limit.
+- The page says "The PayLedger API isn't answering" and shows the dashboard's own trace id, so the failed call can be found. No exception or stack trace reaches the page.
+- A retry inside the client resends the same request, so the same Idempotency-Key. A transfer that got no answer keeps its key too, so pressing Send again either runs it once or replays the stored result.
+- The app refuses to start if the total timeout isn't shorter than the API's 30 second idempotency lease, so one click always ends before another request could take over the claim.
+
+**Tests:** `PageTests.Api_down_shows_that_it_is_not_answering_with_a_trace_id_and_no_stack_trace`, `Slow_api_shows_that_it_is_not_answering`, `LoginTests.Login_with_the_api_down_says_so_without_a_stack_trace`, `ApiClientResilienceTests.Transfer_retried_after_a_503_sends_the_same_idempotency_key`, `Transfer_answered_409_or_429_is_not_retried`, `Total_timeout_as_long_as_the_idempotency_lease_stops_startup`, `NewTransferTests.Retry_after_no_answer_sends_the_same_idempotency_key`.
+
+## Dashboard: token expired
+
+**What fails:** the API token reaches its 1 hour expiry, or the user signs out in another tab.
+
+**What the system does:** the dashboard session ends at the token's expiry, because there's no refresh token. The next page load, or the next API call that gets a 401, removes the session and redirects to `/login?expired=true`, which says "Your session has expired. Sign in again." An open interactive page checks its session every minute and redirects the same way, even if the user doesn't click. Signing out removes the session on the server, so a copied cookie stops working at once.
+
+**Tests:** `SessionTests.Session_past_the_token_expiry_sends_the_user_to_login_with_a_message`, `Api_401_sends_the_user_to_login_with_a_message_and_ends_the_session`, `Signing_out_makes_a_copied_cookie_useless`, `NewTransferTests.Unauthorized_answer_sends_the_user_to_login`, `AccountHistoryTests.Unauthorized_history_sends_the_user_to_login`.
+
+## Dashboard: circuit lost during a transfer
+
+**What fails:** the browser loses its connection to the server while a transfer is in flight, or the user reloads the tab.
+
+**What the system does:**
+- The POST isn't cancelled with the page, so the transfer finishes on the API instead of being cut off halfway.
+- Idempotency-Keys are kept per session for an hour, not per circuit. The same values get the same key until a final answer (201, 400, 404 or 422) has been shown on a connected circuit. If the answer arrived while the circuit was down, sending the same values again reuses the key, and the API replays it as "Already sent".
+- A short disconnect that reconnects to the same circuit keeps the page, its values and its key.
+
+**Tests:** `TransferKeyStoreTests.Same_values_reuse_the_key_while_the_outcome_is_unknown`, `Same_values_after_a_definite_answer_was_seen_get_a_new_key`, `Key_expires_an_hour_after_it_was_made`, `NewTransferTests.Answer_that_arrives_while_the_circuit_is_down_keeps_the_key_for_the_same_values`, `Replayed_transfer_says_no_money_moved_again`. The disconnect is simulated through the circuit handler in bUnit; a real dropped WebSocket isn't automated.
+
+## Known gap: dashboard logins share one rate limit
+
+**What fails:** many people sign in to the dashboard within a minute, or someone hammers the login form.
+
+**What the system does:** every login reaches the API from the Web app's IP, so the API's limit of 10 token requests a minute per IP applies to all dashboard users together. The 11th login in a minute gets "Too many sign-in attempts. Try again in N seconds." It also caps password guessing through the dashboard. Fixing it needs forwarded headers that the API trusts only from the Web app, which waits for the Container Apps ingress in Step 10 (ADR 0011).
+
+**Tests:** `LoginTests.Login_rate_limit_says_when_to_try_again`.
