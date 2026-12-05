@@ -167,7 +167,7 @@ Compose runs the Aspire Dashboard, and the api and fakeprovider export traces, m
 docker compose logs aspire-dashboard | grep login
 ```
 
-Open the `http://localhost:18888/login?t=...` URL from that line. A new token is made every time the container starts.
+Open the `http://localhost:18888/login?t=...` URL from that line. A new token is made every time the container starts. The dashboard's "Endpoint is unsecured" warning is expected: the OTLP port 18889 isn't published, so only services inside the compose network can reach it.
 
 To find one transfer's trace, send it with a trace id you know:
 
