@@ -34,6 +34,15 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
         + " AND [NextAttemptAt] <= @now) "
         + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token, [Attempts] = [Attempts] + 1 OUTPUT inserted.[Id] AS [Value];";
 
+    // Uses the same filter text as the claims, so each count scans only the matching filtered index, which holds just
+    // the backlog. Under READ_COMMITTED_SNAPSHOT it doesn't wait for rows a dispatcher is claiming.
+    private const string CountPendingSql =
+        "SELECT (SELECT COUNT_BIG(*) FROM [OutboxMessages] WHERE " + OutboxMessageConfiguration.PendingFilter + ") AS [Messages], "
+        + "(SELECT COUNT_BIG(*) FROM [WebhookDeliveries] WHERE " + WebhookDeliveryConfiguration.PendingFilter + ") AS [Deliveries]";
+
+    public Task<PendingCounts> CountPendingAsync(CancellationToken cancellationToken) =>
+        db.Database.SqlQueryRaw<PendingCounts>(CountPendingSql).SingleAsync(cancellationToken);
+
     // Claims due messages and turns each into one delivery per active subscription, all in one transaction, so a
     // crash halfway leaves nothing behind and the message is simply claimed again. Returns how many it expanded.
     public async Task<int> ExpandAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken)

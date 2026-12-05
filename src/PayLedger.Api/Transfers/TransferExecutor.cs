@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using PayLedger.Api.Concurrency;
+using PayLedger.Api.Telemetry;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
 using PayLedger.Core.Outbox;
@@ -15,6 +16,7 @@ public sealed class TransferExecutor(
     IdempotencyStore idempotency,
     OutboxWriter outbox,
     OptimisticRetry retry,
+    PayLedgerMetrics metrics,
     TimeProvider timeProvider,
     ILogger<TransferExecutor> logger)
 {
@@ -23,6 +25,8 @@ public sealed class TransferExecutor(
     public async Task<StoredResponse?> TryExecuteAsync(
         TransferCommand command, IdempotencyRecord claim, Func<TransferOutcome, StoredResponse> render, CancellationToken cancellationToken)
     {
+        // The outcome of the attempt that was saved. Earlier attempts that conflicted were rolled back.
+        TransferOutcome? outcome = null;
         try
         {
             var result = await retry.SaveAsync(
@@ -35,7 +39,8 @@ public sealed class TransferExecutor(
                         return null;
                     }
 
-                    record.Complete(render(await PostAsync(command, ct)), timeProvider);
+                    outcome = await PostAsync(command, ct);
+                    record.Complete(render(outcome), timeProvider);
                     return record.Response;
                 },
                 cancellationToken);
@@ -44,17 +49,22 @@ public sealed class TransferExecutor(
             {
                 case SaveStatus.Saved when result.Value is null:
                 case SaveStatus.ClaimLost:
+                    metrics.TransferFinished(TransferOutcomeTag.ClaimLost, result.Conflicts);
                     logger.LogWarning("The idempotency claim was taken over before the transfer finished");
                     return null;
                 case SaveStatus.Conflicted:
+                    metrics.TransferFinished(TransferOutcomeTag.Conflict, result.Conflicts);
                     await idempotency.TryReleaseAsync(claim);
                     return null;
                 default:
+                    metrics.TransferFinished(TransferOutcomeTag.For(outcome!), result.Conflicts);
                     return result.Value;
             }
         }
         catch (Exception)
         {
+            metrics.TransferFinished(TransferOutcomeTag.Error, conflicts: 0);
+
             // If the commit went through before the failure, the record is completed and the release does nothing.
             await idempotency.TryReleaseAsync(claim);
             throw;

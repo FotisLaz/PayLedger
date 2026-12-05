@@ -12,7 +12,8 @@ public enum SaveStatus
     Conflicted,
 }
 
-public sealed record SaveResult<T>(SaveStatus Status, T? Value = default);
+// Conflicts counts the attempts that hit a rowversion conflict or a deadlock and had to run again or give up.
+public sealed record SaveResult<T>(SaveStatus Status, T? Value = default, int Conflicts = 0);
 
 // Runs a unit of work and saves it in one database transaction. When a rowversion the work read has changed in the
 // meantime, the work runs again from an empty change tracker, up to MaxAttempts times.
@@ -47,12 +48,12 @@ public sealed class OptimisticRetry(PayLedgerDbContext db, TimeProvider timeProv
                     await transaction.CommitAsync(cancellationToken);
                 }
 
-                return new SaveResult<T>(SaveStatus.Saved, value);
+                return new SaveResult<T>(SaveStatus.Saved, value, attempt - 1);
             }
             catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is IdempotencyRecord))
             {
                 // Another request took over the idempotency claim. Running the work again can't win it back.
-                return new SaveResult<T>(SaveStatus.ClaimLost);
+                return new SaveResult<T>(SaveStatus.ClaimLost, Conflicts: attempt - 1);
             }
             catch (Exception ex) when (IsConflict(ex) && attempt < MaxAttempts)
             {
@@ -62,7 +63,7 @@ public sealed class OptimisticRetry(PayLedgerDbContext db, TimeProvider timeProv
             catch (Exception ex) when (IsConflict(ex))
             {
                 logger.LogWarning("{Operation} gave up after {MaxAttempts} concurrency conflicts", operation, MaxAttempts);
-                return new SaveResult<T>(SaveStatus.Conflicted);
+                return new SaveResult<T>(SaveStatus.Conflicted, Conflicts: attempt);
             }
         }
     }
