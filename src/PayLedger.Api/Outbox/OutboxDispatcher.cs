@@ -1,5 +1,8 @@
+using System.Diagnostics;
+
 using Microsoft.Extensions.Options;
 
+using PayLedger.Api.Telemetry;
 using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
@@ -161,10 +164,46 @@ public sealed class OutboxDispatcher(
     }
 
     // Null when the subscription was deactivated after the delivery was created: nothing is sent.
-    private static async Task<DeliveryResult?> SendAsync(WebhookClient client, ClaimedDelivery c, CancellationToken cancellationToken) =>
-        c.SubscriptionActive
-            ? await client.SendAsync(c.Url, c.Secret, c.EventId, c.Delivery.Attempts, c.Payload, cancellationToken)
-            : null;
+    private static async Task<DeliveryResult?> SendAsync(WebhookClient client, ClaimedDelivery c, CancellationToken cancellationToken)
+    {
+        if (!c.SubscriptionActive)
+        {
+            return null;
+        }
+
+        // Each attempt is a trace of its own. Whatever span happens to be current here, such as a test's, is not its
+        // cause, so it is cleared for the attempt and put back afterwards.
+        var ambient = Activity.Current;
+        Activity.Current = null;
+        try
+        {
+            using var activity = PayLedgerTelemetry.Source.StartActivity(
+                "webhook deliver",
+                ActivityKind.Producer,
+                parentContext: default,
+                tags:
+                [
+                    new(OutboxWriter.EventIdTag, c.EventId.ToString()),
+                    new("payledger.event_type", c.EventType),
+                    new("payledger.delivery_id", c.Delivery.Id.ToString()),
+                    new("payledger.subscription_id", c.Delivery.SubscriptionId.ToString()),
+                    new("webhook.attempt", c.Delivery.Attempts),
+                ]);
+
+            var result = await client.SendAsync(c.Url, c.Secret, c.EventId, c.Delivery.Attempts, c.Payload, cancellationToken);
+            activity?.SetTag("webhook.outcome", result.Delivered ? "delivered" : "failed");
+            if (!result.Delivered)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+            }
+
+            return result;
+        }
+        finally
+        {
+            Activity.Current = ambient;
+        }
+    }
 
     private void Apply(ClaimedDelivery claimed, DeliveryResult? result, DeliveryRetryPolicy policy)
     {

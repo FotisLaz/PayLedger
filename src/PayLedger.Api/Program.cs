@@ -24,7 +24,7 @@ builder.AddPayLedgerTelemetry();
 
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
-        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
+        context.ProblemDetails.Extensions["traceId"] = ProblemTraceId.From(context.HttpContext));
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services
     .AddControllers(options => options.ModelBinderProviders.Insert(0, new UtcTimestampModelBinderProvider()))

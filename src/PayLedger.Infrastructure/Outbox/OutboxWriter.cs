@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -10,6 +11,9 @@ namespace PayLedger.Infrastructure.Outbox;
 // It never reads subscriptions: who receives the event is decided later by the dispatcher.
 public sealed class OutboxWriter(PayLedgerDbContext db, TimeProvider timeProvider)
 {
+    // Set on the span that wrote the event and on every span that delivers it, so a search for it finds both.
+    public const string EventIdTag = "payledger.event_id";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
@@ -22,6 +26,7 @@ public sealed class OutboxWriter(PayLedgerDbContext db, TimeProvider timeProvide
             (id, createdAt) => JsonSerializer.Serialize(new Envelope<T>(id, type, createdAt, data), Json),
             timeProvider);
         db.OutboxMessages.Add(message);
+        Activity.Current?.SetTag(EventIdTag, message.Id.ToString());
         return message;
     }
 
