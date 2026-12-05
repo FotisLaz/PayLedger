@@ -104,7 +104,7 @@ public sealed class OutboxDispatcher(
         {
             var c = claimed[i];
             Apply(c, results[i], settings.RetryPolicy);
-            if (!await store.SaveAttemptAsync(c, CancellationToken.None))
+            if (!await store.SaveAttemptAsync(c.Delivery, CancellationToken.None))
             {
                 lost++;
                 logger.LogWarning(
