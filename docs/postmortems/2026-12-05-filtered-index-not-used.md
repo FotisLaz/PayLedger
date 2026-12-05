@@ -50,7 +50,7 @@ A new migration, `CoverOutboxPendingIndexes`, adds `INCLUDE (ProcessedAt)` to `I
 
 All of these plans read only the filtered indexes. The numbers after more cycles grow with the filtered indexes themselves, which held 131 and 120 pages for 20 rows, because churn leaves emptied pages behind until cleanup frees them. The clustered indexes had 24,673 and 4,322 pages by then.
 
-EF's migration drops and recreates the indexes, which locks the table while each one builds. That took 380 ms here. On a large real table I'd create the new index with `ONLINE = ON` (Azure SQL or Enterprise edition) or run it in a quiet window. I left the migration as EF generated it.
+EF's migration drops and recreates the indexes, which locks the table while each one builds. That took 380 ms here. On a large real table I'd create the new index with `ONLINE = ON` (Azure SQL or Enterprise edition) or run it in a quiet window. I left the migration as EF wrote it.
 
 ## Prevention
 
