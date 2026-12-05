@@ -3,10 +3,16 @@ using Microsoft.Extensions.Options;
 
 using PayLedger.Core.Ledger;
 using PayLedger.Core.Users;
+using PayLedger.Core.Webhooks;
+using PayLedger.Infrastructure.Webhooks;
 
 namespace PayLedger.Infrastructure.Persistence;
 
-public sealed class DevDataSeeder(PayLedgerDbContext db, TimeProvider timeProvider, IOptions<DatabaseOptions> options)
+public sealed class DevDataSeeder(
+    PayLedgerDbContext db,
+    TimeProvider timeProvider,
+    IOptions<DatabaseOptions> options,
+    IOptions<WebhookOptions> webhookOptions)
 {
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
@@ -39,6 +45,25 @@ public sealed class DevDataSeeder(PayLedgerDbContext db, TimeProvider timeProvid
             OpeningBalance(treasuryUsd, aliceUsd, 500_00),
             OpeningBalance(treasuryUsd, bobUsd, 75_50));
 
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    // Runs whenever a demo subscriber is configured, even on a database that was seeded before, and creates it once.
+    public async Task SeedDemoSubscriberAsync(CancellationToken cancellationToken)
+    {
+        var demo = webhookOptions.Value.DemoSubscriber;
+        if (demo.Url is null)
+        {
+            return;
+        }
+
+        var url = demo.Url.AbsoluteUri;
+        if (await db.WebhookSubscriptions.AnyAsync(s => s.Url == url, cancellationToken))
+        {
+            return;
+        }
+
+        db.WebhookSubscriptions.Add(WebhookSubscription.Create(demo.Url, demo.Secret!, timeProvider));
         await db.SaveChangesAsync(cancellationToken);
     }
 

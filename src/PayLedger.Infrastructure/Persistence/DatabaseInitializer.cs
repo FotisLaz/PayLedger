@@ -16,9 +16,12 @@ public static class DatabaseInitializer
             await scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>().Database.MigrateAsync(cancellationToken);
         }
 
+        var seeder = scope.ServiceProvider.GetRequiredService<DevDataSeeder>();
         if (options.SeedDemoData)
         {
-            await scope.ServiceProvider.GetRequiredService<DevDataSeeder>().SeedAsync(cancellationToken);
+            await seeder.SeedAsync(cancellationToken);
         }
+
+        await seeder.SeedDemoSubscriberAsync(cancellationToken);
     }
 }
