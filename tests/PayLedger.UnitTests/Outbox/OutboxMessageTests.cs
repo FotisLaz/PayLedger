@@ -28,6 +28,30 @@ public class OutboxMessageTests
         Assert.Equal(7, message.Id.Version);
     }
 
+    [Fact]
+    public void Message_keeps_a_valid_trace_parent()
+    {
+        const string traceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+        var message = OutboxMessage.Create(WebhookEventTypes.TransferCompleted, (_, _) => "{}", _time, traceParent);
+
+        Assert.Equal(traceParent, message.TraceParent);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-trace-parent")]
+    [InlineData("00-00000000000000000000000000000000-b7ad6b7169203331-01")]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra")]
+    [InlineData("|0af7651916cd43dd8448eb211c80319c.b7ad6b7169203331.")]
+    public void Message_drops_a_missing_or_invalid_trace_parent(string? traceParent)
+    {
+        var message = OutboxMessage.Create(WebhookEventTypes.TransferCompleted, (_, _) => "{}", _time, traceParent);
+
+        Assert.Null(message.TraceParent);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
