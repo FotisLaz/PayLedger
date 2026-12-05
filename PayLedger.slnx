@@ -8,6 +8,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/PayLedger.IntegrationTests/PayLedger.IntegrationTests.csproj" />
     <Project Path="tests/PayLedger.UnitTests/PayLedger.UnitTests.csproj" />
+    <Project Path="tests/PayLedger.Web.Tests/PayLedger.Web.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/FakeProvider/FakeProvider.csproj" />
