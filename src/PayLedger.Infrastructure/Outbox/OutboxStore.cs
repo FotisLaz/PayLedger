@@ -12,13 +12,18 @@ namespace PayLedger.Infrastructure.Outbox;
 // Claims work for one dispatcher at a time. UPDLOCK plus READPAST lets several API instances claim at once: each one
 // skips rows another is claiming instead of waiting for them or taking them too. Moving NextAttemptAt forward is the
 // lease, so rows held by an instance that died become due again when it runs out.
+//
+// The claims have no ORDER BY on purpose. Sorting made the scan read and U-lock every due row before Top could stop
+// it, and UPDLOCK holds those locks until the statement or transaction ends, so a second instance's READPAST skipped
+// all of them and claimed nothing. Without the sort the scan stops after the batch. The dispatcher drains every due
+// row in each run, so the order inside a run doesn't matter.
 public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider)
 {
     // The pending filters are spliced in as SQL text, not parameters, so the optimizer can match the filtered indexes.
     private const string ClaimMessagesSql =
         "WITH batch AS (SELECT TOP (@batchSize) * FROM [OutboxMessages] WITH (ROWLOCK, UPDLOCK, READPAST) WHERE "
         + OutboxMessageConfiguration.PendingFilter
-        + " AND [NextAttemptAt] <= @now ORDER BY [NextAttemptAt]) "
+        + " AND [NextAttemptAt] <= @now) "
         + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token OUTPUT inserted.[Id] AS [Value];";
 
     // The only place a delivery is claimed: it counts the attempt, moves NextAttemptAt to the end of the lease and
@@ -26,7 +31,7 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
     private const string ClaimDeliveriesSql =
         "WITH batch AS (SELECT TOP (@batchSize) * FROM [WebhookDeliveries] WITH (ROWLOCK, UPDLOCK, READPAST) WHERE "
         + WebhookDeliveryConfiguration.PendingFilter
-        + " AND [NextAttemptAt] <= @now ORDER BY [NextAttemptAt]) "
+        + " AND [NextAttemptAt] <= @now) "
         + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token, [Attempts] = [Attempts] + 1 OUTPUT inserted.[Id] AS [Value];";
 
     // Claims due messages and turns each into one delivery per active subscription, all in one transaction, so a
