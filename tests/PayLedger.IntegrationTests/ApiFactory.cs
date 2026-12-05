@@ -99,6 +99,13 @@ public sealed class OutboxCollection : ICollectionFixture<ApiFactory>
     public const string Name = "Outbox";
 }
 
+// 100,000 finished outbox rows in a database of their own, so the other outbox tests don't pay for them.
+[CollectionDefinition(Name)]
+public sealed class LargeOutboxCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "LargeOutbox";
+}
+
 // Reconciliation reports global counts, so these tests never run alongside another collection.
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class ReconciliationCollection : ICollectionFixture<ApiFactory>
