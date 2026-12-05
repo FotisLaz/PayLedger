@@ -1,0 +1,224 @@
+@page "/transfers/new"
+@attribute [Authorize(Roles = "Customer")]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+@using System.Diagnostics.CodeAnalysis
+@inject PayLedgerApiClient Api
+@inject ApiSession Session
+@inject SessionExpiry Expiry
+@inject TransferKeyStore Keys
+@inject CircuitConnection Connection
+
+<PageTitle>New transfer · PayLedger</PageTitle>
+
+<InteractiveShell>
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">New transfer</MudText>
+
+    <ProblemAlert Problem="_loadProblem" />
+
+    @if (SourceAccounts is { } accounts)
+    {
+        <MudPaper Class="pa-4 transfer-form" Elevation="1">
+            <MudSelect T="Guid?" Label="From" @bind-Value="_sourceId" Variant="Variant.Outlined" Class="mb-3"
+                       Error="@_errors.ContainsKey(SourceField)" ErrorText="@_errors.GetValueOrDefault(SourceField)">
+                @foreach (var account in accounts)
+                {
+                    <MudSelectItem T="Guid?" Value="@account.Id">@account.Name · @AmountFormat.Format(account.Balance, account.Currency)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField T="string" Label="To account id" @bind-Value="_destination" Variant="Variant.Outlined" Class="mb-3"
+                          HelperText="The id of the account to send to. It must use the same currency."
+                          Error="@_errors.ContainsKey(DestinationField)" ErrorText="@_errors.GetValueOrDefault(DestinationField)" />
+            <MudTextField T="string" Label="Amount" @bind-Value="_amount" Variant="Variant.Outlined" Class="mb-3"
+                          Placeholder="25.00" Adornment="Adornment.End" AdornmentText="@SourceCurrency"
+                          Error="@_errors.ContainsKey(AmountField)" ErrorText="@_errors.GetValueOrDefault(AmountField)" />
+            <div class="actions">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_sending" OnClick="SendAsync">@(_sending ? "Sending…" : "Send")</MudButton>
+                <MudButton Variant="Variant.Text" Disabled="_sending" OnClick="StartNewAsync">New transfer</MudButton>
+            </div>
+        </MudPaper>
+    }
+    else if (_loadProblem is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+
+    @if (_result is { } result)
+    {
+        <div class="transfer-result mt-4">
+            @if (result.Value is { } transfer)
+            {
+                <MudAlert Severity="@(result.Replayed ? Severity.Info : Severity.Success)">
+                    @if (result.Replayed)
+                    {
+                        <div class="problem-title">Already sent.</div>
+                        <div>This Idempotency-Key was used before, so no money moved again. This is the original transfer.</div>
+                    }
+                    else
+                    {
+                        <div class="problem-title">Transfer sent.</div>
+                    }
+                    <div>
+                        @AmountFormat.Format(transfer.Amount, transfer.Currency) to <code>@transfer.DestinationAccountId</code>.
+                        Transaction <code>@transfer.Id</code>.
+                    </div>
+                </MudAlert>
+            }
+            else
+            {
+                <ProblemAlert Problem="result.Problem" Severity="@(TransferKeyStore.IsDefinite(result.StatusCode) ? Severity.Error : Severity.Warning)">
+                    @if (result.Replayed)
+                    {
+                        <div>This is the stored answer for this Idempotency-Key. Nothing was tried again.</div>
+                    }
+                    <div class="hint">@Hint(result)</div>
+                </ProblemAlert>
+            }
+            <MudText Typo="Typo.caption">Idempotency-Key: <code>@_key</code></MudText>
+        </div>
+    }
+</InteractiveShell>
+
+@code {
+    private const string SourceField = "source";
+    private const string DestinationField = "destination";
+    private const string AmountField = "amount";
+
+    private readonly Dictionary<string, string> _errors = [];
+    private Guid? _sourceId;
+    private string? _destination;
+    private string? _amount;
+    private bool _sending;
+    private TransferRequest? _lastRequest;
+    private string? _key;
+    private ApiResult<Transfer>? _result;
+    private ApiProblem? _loadProblem;
+
+    [SupplyParameterFromQuery(Name = "from")]
+    public Guid? From { get; set; }
+
+    [PersistentState]
+    public List<Account>? SourceAccounts { get; set; }
+
+    private string? SourceCurrency => SourceAccounts?.FirstOrDefault(a => a.Id == _sourceId)?.Currency;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (SourceAccounts is null)
+        {
+            using var activity = UserActions.Start("load accounts", RendererInfo.IsInteractive);
+            var result = await Api.ListAccountsAsync(cursor: null, PageClosed);
+            if (await SessionEndedAsync(result) || IsClosed)
+            {
+                return;
+            }
+
+            _loadProblem = result.Problem;
+            SourceAccounts = result.Value is { } page ? [.. page.Items] : null;
+        }
+
+        _sourceId = SourceAccounts?.FirstOrDefault(a => a.Id == From)?.Id;
+    }
+
+    private async Task SendAsync()
+    {
+        // A second click before the first render can still arrive; it must not send a second request.
+        if (_sending || !TryBuildRequest(out var request))
+        {
+            return;
+        }
+
+        _sending = true;
+        try
+        {
+            using var activity = UserActions.Start("transfer submit", RendererInfo.IsInteractive);
+            if (await Session.GetSessionIdAsync() is not { } sessionId)
+            {
+                await Expiry.RedirectToLoginAsync();
+                return;
+            }
+
+            _key = Keys.KeyFor(sessionId, request);
+            _lastRequest = request;
+
+            // Not tied to the page: if the circuit goes away the transfer still completes on the API instead of
+            // being cut off halfway, and its key stays unsettled, so sending the same values again replays it.
+            var result = await Api.CreateTransferAsync(request, _key, CancellationToken.None);
+            if (await SessionEndedAsync(result) || IsClosed)
+            {
+                return;
+            }
+
+            _result = result;
+
+            // A new key for the same values only once the user can actually see a final answer.
+            if (TransferKeyStore.IsDefinite(result.StatusCode) && Connection.IsUp)
+            {
+                Keys.Settle(sessionId, request);
+            }
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+
+    private async Task StartNewAsync()
+    {
+        if (_lastRequest is not null && await Session.GetSessionIdAsync() is { } sessionId)
+        {
+            Keys.Settle(sessionId, _lastRequest);
+        }
+
+        _destination = null;
+        _amount = null;
+        _result = null;
+        _key = null;
+        _lastRequest = null;
+        _errors.Clear();
+    }
+
+    private bool TryBuildRequest([NotNullWhen(true)] out TransferRequest? request)
+    {
+        request = null;
+        _errors.Clear();
+
+        var source = SourceAccounts?.FirstOrDefault(a => a.Id == _sourceId);
+        if (source is null)
+        {
+            _errors[SourceField] = "Choose the account to send from.";
+        }
+
+        if (!Guid.TryParse(_destination?.Trim(), out var destination))
+        {
+            _errors[DestinationField] = "Enter the account id to send to, e.g. 3f2504e0-4f89-11d3-9a0c-0305e82c3301.";
+        }
+        else if (destination == source?.Id)
+        {
+            _errors[DestinationField] = "Choose a different account from the one you send from.";
+        }
+
+        var amount = 0L;
+        if (source is not null && !AmountInput.TryParse(_amount?.Trim(), source.Currency, out amount, out var amountError))
+        {
+            _errors[AmountField] = amountError;
+        }
+
+        if (_errors.Count > 0 || source is null)
+        {
+            return false;
+        }
+
+        request = new TransferRequest(source.Id, destination, amount, source.Currency);
+        return true;
+    }
+
+    private static string Hint(ApiResult<Transfer> result) => result.StatusCode switch
+    {
+        null or >= 500 => "We don't know whether the transfer went through. Press Send again: it reuses the same Idempotency-Key, so it can't move money twice.",
+        StatusCodes.Status409Conflict => "Press Send again in a moment. It reuses the same Idempotency-Key, so the transfer can't happen twice.",
+        StatusCodes.Status429TooManyRequests when result.RetryAfter is { } wait => $"Too many requests. Try again in {Display.Seconds(wait)} seconds.",
+        StatusCodes.Status429TooManyRequests => "Too many requests. Try again in a moment.",
+        _ => "Change the details to try again. Changed details get a new Idempotency-Key.",
+    };
+}

@@ -1,9 +1,27 @@
+using Microsoft.AspNetCore.Components.Server.Circuits;
+
+using MudBlazor.Services;
+
+using PayLedger.Web.Api;
+using PayLedger.Web.Auth;
 using PayLedger.Web.Components;
+using PayLedger.Web.Telemetry;
+using PayLedger.Web.Transfers;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddWebTelemetry();
+
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddMudServices();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddDashboardAuth();
+builder.Services.AddApiClients();
+builder.Services.AddSingleton<TransferKeyStore>();
+builder.Services.AddScoped<CircuitConnection>();
+builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitConnection>());
+builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
@@ -12,12 +30,16 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
 
+app.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true);
+
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+app.MapHealthChecks("/health/live");
+app.MapLogout();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

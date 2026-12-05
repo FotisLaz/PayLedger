@@ -1,0 +1,114 @@
+@page "/admin/reconciliation"
+@attribute [Authorize(Roles = "Admin")]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+@inject PayLedgerApiClient Api
+
+<PageTitle>Reconciliation · PayLedger</PageTitle>
+
+<InteractiveShell>
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Reconciliation</MudText>
+    <MudText Class="mb-4">Checks every balance against its entries, and every transaction for at least two entries that sum to zero.</MudText>
+
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_running" OnClick="RunAsync">Run again</MudButton>
+
+    <ProblemAlert Problem="_problem" />
+
+    @if (Report is { } report)
+    {
+        <div class="mt-4">
+            @if (report.IsBalanced)
+            {
+                <MudAlert Severity="Severity.Success">Balanced. Every balance matches its entries and every transaction sums to zero.</MudAlert>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Error">
+                    Not balanced: @report.AccountMismatchCount account mismatches and @report.UnbalancedTransactionCount unbalanced transactions.
+                </MudAlert>
+            }
+            <MudText Typo="Typo.body2" Class="mt-2">
+                Checked @report.AccountsChecked accounts and @report.TransactionsChecked transactions at @Display.Utc(report.CheckedAt).
+            </MudText>
+        </div>
+
+        @if (report.AccountMismatches.Count > 0)
+        {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-4">Account mismatches</MudText>
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Account</th><th class="amount">Balance</th><th class="amount">Entries total</th><th class="amount">Difference</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var mismatch in report.AccountMismatches)
+                    {
+                        <tr>
+                            <td><code>@mismatch.AccountId</code></td>
+                            <td class="amount">@AmountFormat.Format(mismatch.Balance, mismatch.Currency)</td>
+                            <td class="amount">@AmountFormat.Format(mismatch.EntriesTotal, mismatch.Currency)</td>
+                            <td class="amount">@AmountFormat.Format(mismatch.Difference, mismatch.Currency)</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+
+        @if (report.UnbalancedTransactions.Count > 0)
+        {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-4">Unbalanced transactions</MudText>
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Transaction</th><th>Type</th><th>Entries</th><th class="amount">Entries total (minor units)</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var transaction in report.UnbalancedTransactions)
+                    {
+                        <tr>
+                            <td><code>@transaction.TransactionId</code></td>
+                            <td>@transaction.Type</td>
+                            <td>@transaction.EntryCount</td>
+                            <td class="amount">@transaction.EntriesTotal</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    }
+</InteractiveShell>
+
+@code {
+    private ApiProblem? _problem;
+    private bool _running;
+
+    [PersistentState]
+    public ReconciliationReport? Report { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Report is null)
+        {
+            await RunAsync();
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        _running = true;
+        try
+        {
+            using var activity = UserActions.Start("run reconciliation", RendererInfo.IsInteractive);
+            var result = await Api.GetReconciliationAsync(PageClosed);
+            if (await SessionEndedAsync(result) || IsClosed)
+            {
+                return;
+            }
+
+            _problem = result.Problem;
+            Report = result.Value ?? Report;
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+}
