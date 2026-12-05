@@ -137,8 +137,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 - The event is a row in `OutboxMessages`, committed in the same transaction as the money change, so it can't be lost. The next dispatcher run, in this instance after a restart or in another one, expands and sends it. If the money change rolls back, there is no event.
 - Expanding a message into deliveries is one transaction. A crash halfway rolls it back, the message is claimed again, and the unique key on message and subscription keeps it to one delivery per subscriber.
 - A crash after a delivery was claimed leaves it under a 60 second lease. When the lease runs out, the next run claims it again and sends it as the next attempt. If the first send did reach the subscriber, it gets the event twice with the same `Webhook-Id`.
+- A graceful stop, such as a scale-in, is not a crash. It only stops new claims. Sends that already started finish within the delivery timeout, and their results are saved, so a delivery the subscriber accepted isn't sent again. The delivery timeout is capped at 20 seconds to stay under the host's 30 second shutdown timeout.
 
-**Tests:** `OutboxDispatcherTests.Message_is_not_lost_when_the_process_stops_after_the_commit_before_sending`, `Delivery_claimed_by_a_dispatcher_that_died_is_sent_after_the_lease_expires`, `OutboxWriteTests.Transfer_rolled_back_by_a_database_failure_writes_no_outbox_message`.
+**Tests:** `OutboxDispatcherTests.Message_is_not_lost_when_the_process_stops_after_the_commit_before_sending`, `Delivery_claimed_by_a_dispatcher_that_died_is_sent_after_the_lease_expires`, `Shutdown_lets_a_send_in_flight_finish_and_records_its_result`, `OutboxWriteTests.Transfer_rolled_back_by_a_database_failure_writes_no_outbox_message`.
 
 ## Subscriber is down
 
@@ -160,9 +161,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** nothing is broken, but Container Apps can run several API instances, each with its own dispatcher.
 
-**What the system does:** both stages claim rows with `UPDLOCK, READPAST`, so each instance skips rows another one is claiming, and a claim pushes `NextAttemptAt` out by the lease, so the claimed rows aren't due for anyone else. Each event is expanded once and each delivery sent once, unless a lease runs out mid-send as above. A dispatcher that finds its claim taken over drops its result and logs a warning.
+**What the system does:** both stages claim rows with `UPDLOCK, READPAST`, so each instance skips rows another one is claiming and takes other due rows instead. A claim pushes `NextAttemptAt` out by the lease, so the claimed rows aren't due for anyone else. The claims don't order by `NextAttemptAt`: with the sort, one claim locked every due row and a second instance got nothing (postmortem from 2026-12-05). Every due row is still drained in the same run. Each event is expanded once and each delivery sent once, unless a lease runs out mid-send as above. A dispatcher that finds its claim taken over drops its result and logs a warning.
 
-**Test:** `OutboxDispatcherTests.Two_dispatchers_running_at_once_expand_and_send_each_event_once`.
+**Tests:** `OutboxDispatcherTests.Two_dispatchers_running_at_once_expand_and_send_each_event_once`, which also checks that both dispatchers delivered something, `Second_dispatcher_expands_other_messages_while_a_claim_is_held_open`, `Second_dispatcher_claims_other_deliveries_while_a_claim_is_held_open`.
 
 ## Database is down during dispatch
 
