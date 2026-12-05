@@ -1,0 +1,151 @@
+@page "/accounts/{Id:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+@inject PayLedgerApiClient Api
+
+<PageTitle>@(AccountInfo?.Name ?? "Account") · PayLedger</PageTitle>
+
+<InteractiveShell>
+    @if (AccountInfo is { } account)
+    {
+        <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">@account.Name</MudText>
+        <MudText Typo="Typo.h5" Class="mb-1">@AmountFormat.Format(account.Balance, account.Currency)</MudText>
+        <MudText Typo="Typo.body2" Class="mb-4">Account id <code>@account.Id</code></MudText>
+        <AuthorizeView Roles="Customer">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@($"transfers/new?from={account.Id}")" Class="mb-4">Send money</MudButton>
+        </AuthorizeView>
+    }
+    else if (_problem is null)
+    {
+        <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Account</MudText>
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else
+    {
+        <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Account</MudText>
+    }
+
+    <ProblemAlert Problem="_problem" />
+
+    @if (History is { } history)
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-4">History</MudText>
+        @if (history.Items.Count == 0)
+        {
+            <MudText>No entries yet.</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th class="amount">Amount</th>
+                        <th>Transaction</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in history.Items)
+                    {
+                        <tr class="history-entry">
+                            <td>@Display.Utc(entry.CreatedAt)</td>
+                            <td>@entry.Type</td>
+                            <td class="amount">@AmountFormat.Format(entry.Amount, entry.Currency)</td>
+                            <td><code>@entry.TransactionId</code></td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+
+        <div class="pager">
+            <MudButton Variant="Variant.Outlined" Disabled="@(_pageIndex == 0 || _loading)" OnClick="PreviousAsync">Previous</MudButton>
+            <span class="page-number">Page @(_pageIndex + 1)</span>
+            <MudButton Variant="Variant.Outlined" Disabled="@(history.NextCursor is null || _loading)" OnClick="NextAsync">Next</MudButton>
+        </div>
+    }
+</InteractiveShell>
+
+@code {
+    public const int PageSize = 20;
+
+    // Keyset paging only goes forward, so the cursor of every page seen so far is kept to go back. Page 1 has none.
+    private readonly List<string?> _cursors = [null];
+    private int _pageIndex;
+    private bool _loading;
+    private ApiProblem? _problem;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [PersistentState]
+    public Account? AccountInfo { get; set; }
+
+    [PersistentState]
+    public HistoryPage? History { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AccountInfo is not null && History is not null)
+        {
+            return;
+        }
+
+        using var activity = UserActions.Start("load account", RendererInfo.IsInteractive);
+        var result = await Api.GetAccountAsync(Id, PageClosed);
+        if (await SessionEndedAsync(result) || IsClosed)
+        {
+            return;
+        }
+
+        if (result.Value is null)
+        {
+            _problem = result.Problem;
+            return;
+        }
+
+        AccountInfo = result.Value;
+        await LoadPageAsync(0);
+    }
+
+    private Task NextAsync()
+    {
+        if (History?.NextCursor is not { } next)
+        {
+            return Task.CompletedTask;
+        }
+
+        _cursors.RemoveRange(_pageIndex + 1, _cursors.Count - _pageIndex - 1);
+        _cursors.Add(next);
+        return LoadPageAsync(_pageIndex + 1);
+    }
+
+    private Task PreviousAsync() => _pageIndex == 0 ? Task.CompletedTask : LoadPageAsync(_pageIndex - 1);
+
+    private async Task LoadPageAsync(int index)
+    {
+        _loading = true;
+        try
+        {
+            using var activity = UserActions.Start("load history", RendererInfo.IsInteractive);
+            var result = await Api.GetHistoryAsync(Id, _cursors[index], PageSize, PageClosed);
+            if (await SessionEndedAsync(result) || IsClosed)
+            {
+                return;
+            }
+
+            _problem = result.Problem;
+            if (result.Value is { } page)
+            {
+                History = page;
+                _pageIndex = index;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

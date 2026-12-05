@@ -1,0 +1,101 @@
+@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inherits ApiPageBase
+@inject PayLedgerApiClient Api
+
+<PageTitle>My accounts · PayLedger</PageTitle>
+
+<InteractiveShell>
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">My accounts</MudText>
+
+    <ProblemAlert Problem="_problem" />
+
+    @if (AccountList is null)
+    {
+        if (_problem is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+    }
+    else if (AccountList.Count == 0)
+    {
+        <MudText>You have no accounts.</MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Hover="true">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Currency</th>
+                    <th class="amount">Balance</th>
+                    <th>Account id</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var account in AccountList)
+                {
+                    <tr>
+                        <td><a href="accounts/@account.Id">@account.Name</a></td>
+                        <td>@account.Currency</td>
+                        <td class="amount">@AmountFormat.Format(account.Balance, account.Currency)</td>
+                        <td><code>@account.Id</code></td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+
+        @if (NextCursor is not null)
+        {
+            <MudButton Class="mt-3" Variant="Variant.Outlined" Disabled="_loading" OnClick="LoadMoreAsync">Load more</MudButton>
+        }
+    }
+</InteractiveShell>
+
+@code {
+    private ApiProblem? _problem;
+    private bool _loading;
+
+    // Filled during prerender and carried into the circuit, so the API isn't called twice for one page load.
+    [PersistentState]
+    public List<Account>? AccountList { get; set; }
+
+    [PersistentState]
+    public string? NextCursor { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AccountList is null)
+        {
+            await LoadAsync(cursor: null);
+        }
+    }
+
+    private Task LoadMoreAsync() => LoadAsync(NextCursor);
+
+    private async Task LoadAsync(string? cursor)
+    {
+        _loading = true;
+        try
+        {
+            using var activity = UserActions.Start("load accounts", RendererInfo.IsInteractive);
+            var result = await Api.ListAccountsAsync(cursor, PageClosed);
+            if (await SessionEndedAsync(result) || IsClosed)
+            {
+                return;
+            }
+
+            _problem = result.Problem;
+            if (result.Value is { } page)
+            {
+                AccountList = [.. AccountList ?? [], .. page.Items];
+                NextCursor = page.NextCursor;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

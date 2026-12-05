@@ -1,9 +1,40 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-@Body
+@* Static, like the router. Only MudThemeProvider's CSS is needed here; the interactive providers are in InteractiveShell. *@
+<MudThemeProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true">
+        <MudText Typo="Typo.h6" Class="mr-6">PayLedger</MudText>
+        <AuthorizeView>
+            <Authorized>
+                <nav class="app-nav">
+                    <a href="">My accounts</a>
+                    <AuthorizeView Roles="Customer" Context="customer">
+                        <a href="transfers/new">New transfer</a>
+                    </AuthorizeView>
+                    <AuthorizeView Roles="Admin" Context="admin">
+                        <a href="admin/reconciliation">Reconciliation</a>
+                    </AuthorizeView>
+                </nav>
+                <MudSpacer />
+                <span class="app-user">@context.User.Identity?.Name</span>
+                <form method="post" action="auth/logout" class="app-logout">
+                    <AntiforgeryToken />
+                    <button type="submit">Sign out</button>
+                </form>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
+    Something went wrong on this page.
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>

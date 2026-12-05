@@ -1,0 +1,25 @@
+@page "/status/{Code:int}"
+@attribute [AllowAnonymous]
+
+@* Shown for error status codes that have no body, e.g. a form post whose antiforgery token is stale. *@
+<PageTitle>@Title · PayLedger</PageTitle>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">@Title</MudText>
+<MudText>
+    @if (Code == StatusCodes.Status404NotFound)
+    {
+        <span>There's no page at this address.</span>
+    }
+    else
+    {
+        <span>The request couldn't be handled (HTTP @Code). Reload the page and try again.</span>
+    }
+    <a href="">Go to my accounts</a>.
+</MudText>
+
+@code {
+    [Parameter]
+    public int Code { get; set; }
+
+    private string Title => Code == StatusCodes.Status404NotFound ? "Not found" : "Something went wrong";
+}

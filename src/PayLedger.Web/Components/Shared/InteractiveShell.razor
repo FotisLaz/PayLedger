@@ -1,0 +1,26 @@
+@implements IDisposable
+@inject AuthenticationStateProvider AuthenticationState
+@inject SessionExpiry Expiry
+
+@* Each interactive page wraps its content in this, so MudBlazor's popovers live in the page's own interactive root. *@
+<MudPopoverProvider />
+@ChildContent
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override void OnInitialized() => AuthenticationState.AuthenticationStateChanged += OnAuthenticationStateChanged;
+
+    // The revalidating provider found the session gone (expired or signed out elsewhere).
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> state) =>
+        _ = InvokeAsync(async () =>
+        {
+            if ((await state).User.Identity?.IsAuthenticated != true)
+            {
+                await Expiry.RedirectToLoginAsync();
+            }
+        });
+
+    public void Dispose() => AuthenticationState.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+}

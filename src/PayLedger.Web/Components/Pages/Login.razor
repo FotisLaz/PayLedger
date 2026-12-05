@@ -1,0 +1,94 @@
+@page "/login"
+@layout AuthLayout
+@attribute [AllowAnonymous]
+@using System.ComponentModel.DataAnnotations
+@inject AuthApiClient AuthApi
+@inject SessionStore Sessions
+@inject NavigationManager Navigation
+
+@* Static SSR: a plain form post with an antiforgery token, so the API token is handled on the server only. *@
+<PageTitle>Sign in · PayLedger</PageTitle>
+
+<div class="login-card">
+    <h1>PayLedger</h1>
+
+    @if (Expired)
+    {
+        <MudAlert Severity="Severity.Info" Class="my-3">Your session has expired. Sign in again.</MudAlert>
+    }
+
+    <ProblemAlert Problem="_problem">
+        @if (_retryAfter is { } wait)
+        {
+            <div>Too many sign-in attempts. Try again in @Display.Seconds(wait) seconds.</div>
+        }
+    </ProblemAlert>
+
+    <EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" method="post">
+        <DataAnnotationsValidator />
+        <label for="username">User name</label>
+        <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" />
+        <ValidationMessage For="() => Input.UserName" />
+        <label for="password">Password</label>
+        <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+        <ValidationMessage For="() => Input.Password" />
+        <button type="submit">Sign in</button>
+    </EditForm>
+</div>
+
+@code {
+    private ApiProblem? _problem;
+    private TimeSpan? _retryAfter;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private LoginInput Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnTo { get; set; }
+
+    [SupplyParameterFromQuery]
+    private bool Expired { get; set; }
+
+    protected override void OnInitialized() => Input ??= new LoginInput();
+
+    private async Task SignInAsync()
+    {
+        var result = await AuthApi.CreateTokenAsync(Input.UserName, Input.Password, HttpContext.RequestAborted);
+
+        // Never render the password back into the page.
+        Input.Password = string.Empty;
+
+        if (result.Value is not { } token)
+        {
+            _problem = result.Problem;
+            _retryAfter = result.StatusCode == StatusCodes.Status429TooManyRequests ? result.RetryAfter : null;
+            return;
+        }
+
+        if (!JwtPayload.TryRead(token.AccessToken, out var payload))
+        {
+            _problem = ApiProblem.Unreadable();
+            return;
+        }
+
+        if (HttpContext.User.FindFirst(SessionClaims.SessionId)?.Value is { } previousSession)
+        {
+            await Sessions.RemoveAsync(previousSession);
+        }
+
+        await SessionSignIn.SignInAsync(HttpContext, Input.UserName, payload, token);
+        Navigation.NavigateTo(ReturnUrl.Sanitize(ReturnTo));
+    }
+
+    private sealed class LoginInput
+    {
+        [Required, MaxLength(100)]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required, MaxLength(128)]
+        public string Password { get; set; } = string.Empty;
+    }
+}
