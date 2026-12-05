@@ -3,7 +3,8 @@ using PayLedger.Core.Outbox;
 namespace PayLedger.Infrastructure.Outbox;
 
 // A class rather than a record, so the secret never ends up in a generated ToString.
-public sealed class ClaimedDelivery(WebhookDelivery delivery, string eventType, string payload, Uri url, string secret, bool subscriptionActive)
+public sealed class ClaimedDelivery(
+    WebhookDelivery delivery, string eventType, string payload, string? traceParent, Uri url, string secret, bool subscriptionActive)
 {
     public WebhookDelivery Delivery { get; } = delivery;
 
@@ -12,6 +13,8 @@ public sealed class ClaimedDelivery(WebhookDelivery delivery, string eventType, 
     public string EventType { get; } = eventType;
 
     public string Payload { get; } = payload;
+
+    public string? TraceParent { get; } = traceParent;
 
     public Uri Url { get; } = url;
 
