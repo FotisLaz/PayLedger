@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 
-using PayLedger.Infrastructure.Provider;
+using PayLedger.Infrastructure.Webhooks;
 
-namespace PayLedger.UnitTests.Provider;
+namespace PayLedger.UnitTests.Webhooks;
 
 public class WebhookSignatureTests
 {
