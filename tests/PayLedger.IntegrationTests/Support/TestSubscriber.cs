@@ -33,20 +33,23 @@ public sealed class HeldRequest : IDisposable
     }
 }
 
-public sealed record ReceivedWebhook(string? EventId, string? Attempt, string? Timestamp, string? Signature, string? ContentType, string Body);
+public sealed record ReceivedWebhook(
+    string? EventId, string? Attempt, string? Timestamp, string? Signature, string? ContentType, string Body, IReadOnlyCollection<string> HeaderNames);
 
 // A WireMock server plus an active subscription pointing at it. The subscription is written straight to the database,
 // so a test can also point one at an address the API itself would refuse. Disposing deactivates it.
 public sealed class TestSubscriber : IAsyncDisposable
 {
-    private const string Path = "/hooks";
+    private const string DefaultPath = "/hooks";
     private const string Scenario = "fails first";
 
     private readonly WebApplicationFactory<Program> _factory;
+    private readonly string _path;
 
-    private TestSubscriber(WebApplicationFactory<Program> factory, WireMockServer server, WebhookSubscription subscription)
+    private TestSubscriber(WebApplicationFactory<Program> factory, WireMockServer server, WebhookSubscription subscription, string path)
     {
         _factory = factory;
+        _path = path;
         Server = server;
         SubscriptionId = subscription.Id;
         Secret = subscription.Secret;
@@ -58,10 +61,10 @@ public sealed class TestSubscriber : IAsyncDisposable
 
     public string Secret { get; }
 
-    public static async Task<TestSubscriber> StartAsync(WebApplicationFactory<Program> factory, string urlHost = "localhost")
+    public static async Task<TestSubscriber> StartAsync(WebApplicationFactory<Program> factory, string urlHost = "localhost", string path = DefaultPath)
     {
         var server = WireMockServer.Start();
-        var subscriber = await CreateAsync(factory, server, new Uri($"http://{urlHost}:{server.Port}{Path}"));
+        var subscriber = await CreateAsync(factory, server, new Uri($"http://{urlHost}:{server.Port}{path}"), path);
         subscriber.Answer(200);
         return subscriber;
     }
@@ -102,14 +105,15 @@ public sealed class TestSubscriber : IAsyncDisposable
     public IReadOnlyList<ReceivedWebhook> Requests() =>
         [.. Server.LogEntries
             .Select(e => e.RequestMessage)
-            .Where(m => m?.Path == Path)
+            .Where(m => m?.Path == _path)
             .Select(m => new ReceivedWebhook(
                 Header(m!.Headers, "Webhook-Id"),
                 Header(m.Headers, "Webhook-Attempt"),
                 Header(m.Headers, "Webhook-Timestamp"),
                 Header(m.Headers, "Webhook-Signature"),
                 Header(m.Headers, "Content-Type"),
-                m.Body ?? string.Empty))];
+                m.Body ?? string.Empty,
+                [.. m.Headers?.Keys ?? []]))];
 
     public IReadOnlyList<ReceivedWebhook> RequestsFor(Guid eventId) => [.. Requests().Where(r => r.EventId == eventId.ToString())];
 
@@ -138,17 +142,17 @@ public sealed class TestSubscriber : IAsyncDisposable
         Server.Dispose();
     }
 
-    private static async Task<TestSubscriber> CreateAsync(WebApplicationFactory<Program> factory, WireMockServer server, Uri url)
+    private static async Task<TestSubscriber> CreateAsync(WebApplicationFactory<Program> factory, WireMockServer server, Uri url, string path)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
         var subscription = WebhookSubscription.Create(url, WebhookSubscription.GenerateSecret(), scope.ServiceProvider.GetRequiredService<TimeProvider>());
         db.WebhookSubscriptions.Add(subscription);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        return new TestSubscriber(factory, server, subscription);
+        return new TestSubscriber(factory, server, subscription, path);
     }
 
-    private static IRequestBuilder Hooks() => Request.Create().WithPath(Path).UsingPost();
+    private IRequestBuilder Hooks() => Request.Create().WithPath(_path).UsingPost();
 
     private static string? Header(IDictionary<string, WireMock.Types.WireMockList<string>>? headers, string name) =>
         headers?.FirstOrDefault(h => string.Equals(h.Key, name, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault();
