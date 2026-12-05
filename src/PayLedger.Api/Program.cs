@@ -11,6 +11,7 @@ using PayLedger.Api.Outbox;
 using PayLedger.Api.Paging;
 using PayLedger.Api.RateLimiting;
 using PayLedger.Api.Reconciliation;
+using PayLedger.Api.Telemetry;
 using PayLedger.Api.Transfers;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
@@ -18,6 +19,8 @@ using PayLedger.Infrastructure.Persistence;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddPayLedgerTelemetry();
 
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
