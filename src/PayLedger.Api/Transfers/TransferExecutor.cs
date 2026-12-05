@@ -44,7 +44,7 @@ public sealed class TransferExecutor(
             {
                 case SaveStatus.Saved when result.Value is null:
                 case SaveStatus.ClaimLost:
-                    logger.LogWarning("Idempotency claim {Key} was taken over before the transfer finished", claim.Key);
+                    logger.LogWarning("The idempotency claim was taken over before the transfer finished");
                     return null;
                 case SaveStatus.Conflicted:
                     await idempotency.TryReleaseAsync(claim);

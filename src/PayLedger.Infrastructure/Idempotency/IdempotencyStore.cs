@@ -66,7 +66,7 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not release idempotency claim {Key}; it expires after its lease", claim.Key);
+            logger.LogWarning(ex, "Could not release an idempotency claim; it expires after its lease");
         }
     }
 
