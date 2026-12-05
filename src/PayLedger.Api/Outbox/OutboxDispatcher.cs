@@ -33,7 +33,7 @@ public sealed class OutboxDispatcher(
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // The host is shutting down. Claimed deliveries are retried when their lease runs out.
+            // The host is shutting down. Sends already started have finished and been saved; nothing new was claimed.
         }
     }
 
@@ -52,7 +52,7 @@ public sealed class OutboxDispatcher(
                 batch = await DeliverBatchAsync(cancellationToken);
                 report = Add(report, batch);
             }
-            while (Claimed(batch) == options.Value.BatchSize);
+            while (Claimed(batch) == options.Value.BatchSize && !cancellationToken.IsCancellationRequested);
 
             return report;
         }
@@ -91,17 +91,20 @@ public sealed class OutboxDispatcher(
         var store = scope.ServiceProvider.GetRequiredService<OutboxStore>();
         var client = scope.ServiceProvider.GetRequiredService<WebhookClient>();
 
+        // Shutdown only stops new claims. Sends that have started run to completion, bounded by DeliveryTimeout, which
+        // is well under the host's shutdown timeout, and their results are saved without the stopping token.
+        // Otherwise a delivery the subscriber already accepted would be sent again after its lease.
         var claimed = await store.ClaimDeliveriesAsync(settings.BatchSize, settings.ClaimLease, cancellationToken);
 
         // Sent concurrently with no transaction open. The DbContext isn't touched until every send has finished.
-        var results = await Task.WhenAll(claimed.Select(c => SendAsync(client, c, cancellationToken)));
+        var results = await Task.WhenAll(claimed.Select(c => SendAsync(client, c, CancellationToken.None)));
 
         int delivered = 0, failed = 0, deadLettered = 0, cancelled = 0, lost = 0;
         for (var i = 0; i < claimed.Count; i++)
         {
             var c = claimed[i];
             Apply(c, results[i], settings.RetryPolicy);
-            if (!await store.SaveAttemptAsync(c, cancellationToken))
+            if (!await store.SaveAttemptAsync(c, CancellationToken.None))
             {
                 lost++;
                 logger.LogWarning(
