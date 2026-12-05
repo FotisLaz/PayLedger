@@ -152,9 +152,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** a subscriber fails all 10 attempts, which with the default backoff takes between about 43 and 85 minutes.
 
-**What the system does:** the delivery becomes DeadLettered, keeps its last error, and is logged as an error with the delivery, event and subscription ids. Nothing sends it again, and there is no replay endpoint yet. An Admin can deactivate the subscription with `DELETE /api/v1/webhook-subscriptions/{id}`, which cancels its pending deliveries; a delivery created in the same moment is cancelled by the dispatcher instead of being sent.
+**What the system does:** the delivery becomes DeadLettered, keeps its last error, and is logged as an error with the delivery, event and subscription ids. Nothing sends it again, and there is no replay endpoint yet. An Admin can deactivate the subscription with `DELETE /api/v1/webhook-subscriptions/{id}`, which cancels its pending deliveries that no dispatcher holds. A delivery that is being sent at that moment may already have reached the subscriber, so it records its real outcome: Delivered if the attempt succeeds, and if it fails, the next claim sees the inactive subscription and cancels it without sending. A delivery created in the same moment as the DELETE is cancelled the same way.
 
-**Tests:** `OutboxDispatcherTests.Delivery_that_keeps_failing_is_dead_lettered_after_the_maximum_attempts`, `Delivery_for_a_deactivated_subscription_is_cancelled_without_sending`, `WebhookSubscriptionsApiTests.Deleting_a_subscription_cancels_its_pending_deliveries`.
+**Tests:** `OutboxDispatcherTests.Delivery_that_keeps_failing_is_dead_lettered_after_the_maximum_attempts`, `Delivery_for_a_deactivated_subscription_is_cancelled_without_sending`, `WebhookSubscriptionsApiTests.Deleting_a_subscription_cancels_its_pending_deliveries`, `Deleting_a_subscription_while_a_delivery_is_in_flight_records_its_real_outcome`.
 
 ## Two instances dispatch at once
 
@@ -176,6 +176,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** a subscription URL, or the address its host name resolves to, is this machine, a private network or the cloud metadata endpoint.
 
-**What the system does:** creating the subscription returns 400 unless the URL is https on a public host. When sending, the client resolves the host once, refuses the connection if any address is loopback, private, link-local or similar (IPv4-mapped IPv6 addresses are checked as IPv4), and connects to the exact address it checked. It doesn't follow redirects or use a proxy. A blocked attempt fails like any other. Only hosts in `Webhooks:InsecureHostAllowlist` skip this, which compose sets to `fakeprovider`.
+**What the system does:**
+- Creating a subscription doesn't resolve DNS. It returns 400 for a URL that isn't absolute http or https, has userinfo or a fragment, or is longer than 2048 characters. Unless the host is allowlisted, it also rejects http, `localhost` and names ending in `.localhost`, `.local` or `.internal`, single-label hosts such as `sql`, and IP literals in loopback, private, link-local, CGNAT, unique-local, multicast or unspecified ranges (IPv4-mapped IPv6 literals are checked as IPv4).
+- A public-looking DNS name that resolves inside the network passes creation and is only caught when sending. The client resolves the host once, refuses the connection if any address falls in those ranges, and connects to the exact address it checked. It doesn't follow redirects or use a proxy. A blocked attempt fails like any other.
+- Hosts in `Webhooks:InsecureHostAllowlist` skip both checks and may use http. It's empty by default. `appsettings.Development.json` sets `localhost`, and compose sets `fakeprovider`.
 
 **Tests:** `OutboxDispatcherTests.Delivery_to_a_private_address_is_blocked_at_connect_time`, `WebhookSubscriptionsApiTests.Subscription_url_with_a_private_or_internal_host_is_rejected`, `SubscriberUrlPolicyTests`, `BlockedAddressesTests`.

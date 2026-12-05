@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Subscribers want to hear about completed transfers and deposits. An event has to go out if and only if its money change committed, even when the process dies in between, and Container Apps can run several API instances. I looked at four ways: send the webhook after the commit, send it inside the transaction, use change data capture or a message broker, or write an outbox table.
+Subscribers want to hear about completed transfers and deposits. An event has to be recorded if and only if its business change commits, even when the process dies right after, and delivery is at least once: each subscription that is active when the event is expanded gets it until one attempt succeeds or the delivery is dead-lettered. With no active subscriptions an event goes nowhere. Container Apps can run several API instances. I looked at four ways: send the webhook after the commit, send it inside the transaction, use change data capture or a message broker, or write an outbox table.
 
 ## Decision
 
