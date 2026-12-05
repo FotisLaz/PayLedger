@@ -223,7 +223,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What the system does:** the dashboard session ends at the token's expiry, because there's no refresh token. The next page load, or the next API call that gets a 401, removes the session and redirects to `/login?expired=true`, which says "Your session has expired. Sign in again." An open interactive page checks its session every minute and redirects the same way, even if the user doesn't click. Signing out removes the session on the server, so a copied cookie stops working at once.
 
-**Tests:** `SessionTests.Session_past_the_token_expiry_sends_the_user_to_login_with_a_message`, `Api_401_sends_the_user_to_login_with_a_message_and_ends_the_session`, `Signing_out_makes_a_copied_cookie_useless`, `NewTransferTests.Unauthorized_answer_sends_the_user_to_login`, `AccountHistoryTests.Unauthorized_history_sends_the_user_to_login`.
+**Tests:** `SessionTests.Session_past_the_token_expiry_sends_the_user_to_login_with_a_message`, `Api_401_sends_the_user_to_login_with_a_message_and_ends_the_session`, `Signing_out_makes_a_copied_cookie_useless`, `NewTransferTests.Unauthorized_answer_sends_the_user_to_login`, `AccountHistoryTests.Unauthorized_history_sends_the_user_to_login`, `SessionRevalidationTests.Open_page_whose_session_turns_anonymous_reloads_into_the_login_page`. That last one raises the anonymous state directly, the way the revalidating provider does after its one-minute check; the timer itself is framework code and isn't tested.
 
 ## Dashboard: circuit lost during a transfer
 
