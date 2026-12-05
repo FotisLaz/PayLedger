@@ -2,7 +2,7 @@
 
 ## What happened
 
-While writing Step 5, `Parallel_deliveries_of_the_same_event_credit_once` failed in one full test run. One of 10 parallel deliveries of the same `charge.succeeded` event got a 500. The log showed SQL error 1205 (deadlock victim) after two webhook batches had each waited about 4.5 seconds, which is the deadlock monitor's interval. No money moved twice: the victim rolled back, and the other delivery credited the deposit once. A real provider would have retried the 500. A stress run of 150 rounds of 10 parallel duplicates hit the deadlock 14 times.
+While writing Step 5, `Parallel_deliveries_of_the_same_event_credit_once` failed in one full test run. One of 10 parallel deliveries of the same `charge.succeeded` event got a 500. The log showed SQL error 1205 (deadlock victim) after two webhook batches had each waited about 4.5 seconds before SQL Server's deadlock monitor, which checks every 5 seconds by default, picked a victim. No money moved twice: the victim rolled back, and the other delivery credited the deposit once. A real provider would have retried the 500. A stress run of 150 rounds of 10 parallel duplicates hit the deadlock 14 times.
 
 ## Root cause
 
