@@ -483,6 +483,7 @@ public class OutboxDispatcherTests(ApiFactory factory)
         await using var host = factory.WithWebHostBuilder(b => b
             .UseSetting("Logging:LogLevel:Default", "Trace")
             .UseSetting("Logging:LogLevel:System.Net.Http", "Trace")
+            .UseSetting("Logging:LogLevel:System.Net.Http.HttpClient.WebhookClient", "Trace")
             .ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
         await using var healthy = await TestSubscriber.StartAsync(factory);
         await using var failing = await TestSubscriber.StartAsync(factory);

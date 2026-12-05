@@ -13,6 +13,9 @@ public sealed class WebhookClient(HttpClient http, TimeProvider timeProvider)
     public const string IdHeader = "Webhook-Id";
     public const string AttemptHeader = "Webhook-Attempt";
 
+    // Tells the tracing setup to leave the subscriber's URL path out of the span.
+    public static readonly HttpRequestOptionsKey<bool> HideUrlPath = new("PayLedger.HideUrlPath");
+
     public async Task<DeliveryResult> SendAsync(
         Uri url, string secret, Guid eventId, int attempt, string payload, CancellationToken cancellationToken)
     {
@@ -26,6 +29,7 @@ public sealed class WebhookClient(HttpClient http, TimeProvider timeProvider)
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new ByteArrayContent(body) };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        request.Options.Set(HideUrlPath, true);
         request.Headers.Add(IdHeader, eventId.ToString());
         request.Headers.Add(AttemptHeader, attempt.ToString(CultureInfo.InvariantCulture));
         request.Headers.Add(WebhookSignature.TimestampHeader, timestamp);

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -101,6 +103,8 @@ public static class DependencyInjection
                 UseProxy = false,
                 ConnectTimeout = WebhookConnectTimeout,
                 ConnectCallback = sp.GetRequiredService<BlockedAddressConnector>().ConnectAsync,
+                // Subscribers are third parties: our trace context stays with us. Webhook-Id is their correlation handle.
+                ActivityHeadersPropagator = DistributedContextPropagator.CreateNoOutputPropagator(),
             })
             .RedactLoggedHeaders(_ => true)
             .AddResilienceHandler("webhook-delivery", (pipeline, context) =>
