@@ -236,6 +236,28 @@ public class OutboxDispatcherTests(ApiFactory factory)
         Assert.Equal("The attempt timed out.", delivery.LastError);
     }
 
+    // Scale-in cancels the stopping token while a send is on the wire. The subscriber still answers 2xx, so the
+    // delivery has to be recorded as delivered on its first attempt, not sent again after the lease.
+    [Fact]
+    public async Task Shutdown_lets_a_send_in_flight_finish_and_records_its_result()
+    {
+        await using var subscriber = await TestSubscriber.StartAsync(factory);
+        using var held = subscriber.HoldRequests();
+        var eventId = await factory.TransferEventAsync();
+        using var stopping = new CancellationTokenSource();
+
+        var dispatch = factory.Services.GetRequiredService<OutboxDispatcher>().RunOnceAsync(stopping.Token);
+        await held.Arrived.WaitAsync(TimeSpan.FromSeconds(10), _ct);
+        await stopping.CancelAsync();
+        held.Release();
+        await dispatch;
+        var delivery = await factory.DeliveryAsync(eventId, subscriber);
+
+        Assert.Equal(WebhookDeliveryStatus.Delivered, delivery.Status);
+        Assert.Equal(1, delivery.Attempts);
+        Assert.Equal("1", Assert.Single(subscriber.RequestsFor(eventId)).Attempt);
+    }
+
     [Fact]
     public async Task Failing_subscriber_does_not_hold_up_another_subscriber()
     {
