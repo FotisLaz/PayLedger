@@ -33,6 +33,8 @@ services:
       Webhooks__InsecureHostAllowlist__0: "fakeprovider"
       Webhooks__DemoSubscriber__Url: "http://fakeprovider:8080/subscriber"
       Webhooks__DemoSubscriber__Secret: ${WEBHOOK_SUBSCRIBER_SECRET:?Set WEBHOOK_SUBSCRIBER_SECRET in .env}
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
     ports:
       - "8080:8080"
     depends_on:
@@ -52,8 +54,18 @@ services:
       FakeProvider__WebhookDelay: ${FAKEPROVIDER_WEBHOOK_DELAY:-00:00:02}
       Subscriber__Secret: ${WEBHOOK_SUBSCRIBER_SECRET:?Set WEBHOOK_SUBSCRIBER_SECRET in .env}
       Subscriber__FailureRate: ${FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE:-0}
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
     ports:
       - "8081:8080"
+
+  # Traces, metrics and logs from the api and fakeprovider. Only the UI is published, and only on this machine; OTLP
+  # (18889) stays inside the compose network. No app depends on it, so they start and run without it.
+  # Log in with the URL it prints: docker compose logs aspire-dashboard
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
+    ports:
+      - "127.0.0.1:18888:18888"
 
 volumes:
   sqldata:
