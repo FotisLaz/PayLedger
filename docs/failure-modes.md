@@ -201,6 +201,6 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** SQL Server doesn't answer when `OutboxPendingMonitor` counts pending outbox messages and deliveries for `outbox_pending`.
 
-**What the system does:** the monitor logs a warning with the exception type and SQL error number, and the gauge reports nothing until the next count works, rather than the last number. It counts at startup and then every 15 seconds per instance (`Telemetry:OutboxPendingInterval`), with one query that scans the two filtered pending indexes. Every instance reports the same global count, so a dashboard or an alert has to aggregate instances with max, not sum.
+**What the system does:** the monitor logs a warning with the exception type and SQL error number, and the gauge reports nothing until the next count works, rather than the last number. It counts at startup and then every 15 seconds per instance (`Telemetry:OutboxPendingInterval`), with one query. That query isn't cheap yet: the delivery half reads `IX_WebhookDeliveries_Pending` (2 logical reads), but SQL Server doesn't use `IX_OutboxMessages_Pending`, so the message half scans the clustered index, about 19,400 logical reads at 200,000 processed messages. A fix follows in its own PR. Every instance reports the same global count, so a dashboard or an alert has to aggregate instances with max, not sum.
 
 **Tests:** `OutboxPendingTests.Outbox_pending_reports_nothing_after_a_failed_count`, `Outbox_pending_is_counted_at_startup_without_waiting_for_an_interval`.
