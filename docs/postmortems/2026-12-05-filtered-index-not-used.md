@@ -32,7 +32,7 @@ But the stale statistics weren't the cause. I changed one thing at a time on the
 
 The message claim behaved the same way: the scan stayed with FULLSCAN statistics (cost 16.9), the forced index cost 10.7, and `INCLUDE (ProcessedAt)` gave a seek with 73 reads.
 
-The optimizer estimated a seek of the filtered index at every row in the table, even though the index held 10 rows. With a key lookup per estimated row, any plan through the index cost far more than the clustered scan. A plan with no lookups costs 0.28 at the same estimate, so the index only wins when it holds every column the statement reads:
+In the forced plans, the seek of the filtered index was estimated at 200,000 rows, every row in the table, although the index held 10. I didn't find why the estimate ignores the filter. With a key lookup per estimated row, any plan through the index cost far more than the clustered scan. A plan with no lookups costs 0.28 at the same estimate, so the index only wins when it holds every column the statement reads:
 
 - The message claim and count need `ProcessedAt`. SQL Server keeps the `IS NULL` filter as a residual predicate and checks it on every row. The forced plan's lookup did nothing but check `ProcessedAt IS NULL`.
 - The delivery claim needs `Attempts`, because it sets `Attempts = Attempts + 1`. An equality filter like `Status = 'Pending'` isn't checked again, so `Status` was never missing. That's why the delivery count already used its index and why `INCLUDE (Status)` changed nothing in Step 7.
