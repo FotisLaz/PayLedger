@@ -18,11 +18,15 @@ using PayLedger.Infrastructure.Reconciliation;
 using PayLedger.Infrastructure.Users;
 using PayLedger.Infrastructure.Webhooks;
 
+using Polly;
+
 namespace PayLedger.Infrastructure;
 
 public static class DependencyInjection
 {
     public const string ReadyTag = "ready";
+
+    private static readonly TimeSpan WebhookConnectTimeout = TimeSpan.FromSeconds(5);
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
@@ -44,9 +48,9 @@ public static class DependencyInjection
         services.AddScoped<IdempotencyStore>();
         services.AddScoped<SettlementAccounts>();
         services.AddScoped<DepositQueries>();
-        services.AddScoped<OutboxWriter>();
         services.AddProviderClient();
         services.AddWebhookSubscriptions();
+        services.AddOutbox();
 
         services.AddHealthChecks()
             .AddCheck<SqlServerHealthCheck>("sqlserver", tags: [ReadyTag]);
@@ -61,6 +65,38 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<WebhookOptions>, WebhookOptionsValidator>();
         services.AddSingleton<SubscriberUrlPolicy>();
+        services.AddSingleton<BlockedAddressConnector>();
+    }
+
+    private static void AddOutbox(this IServiceCollection services)
+    {
+        services.AddOptions<OutboxOptions>()
+            .BindConfiguration(OutboxOptions.SectionName)
+            .ValidateDataAnnotations()
+            .Validate(o => o.RetryMaxDelay >= o.RetryBaseDelay, $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.RetryMaxDelay)} must be at least the base delay.")
+            // A batch is sent concurrently, so it takes about one delivery timeout. The lease has to outlast it, or
+            // another instance would claim the same deliveries while they are still being sent.
+            .Validate(
+                o => o.ClaimLease >= 2 * o.DeliveryTimeout,
+                $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.ClaimLease)} must be at least twice the delivery timeout.")
+            .ValidateOnStart();
+
+        services.AddScoped<OutboxWriter>();
+        services.AddScoped<OutboxStore>();
+
+        // No standard resilience handler: the dispatcher's backoff is the only retry, and a circuit breaker shared by
+        // every subscriber would let one bad subscriber stop deliveries to all of them. Only a per-attempt timeout.
+        services.AddHttpClient<WebhookClient>()
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseProxy = false,
+                ConnectTimeout = WebhookConnectTimeout,
+                ConnectCallback = sp.GetRequiredService<BlockedAddressConnector>().ConnectAsync,
+            })
+            .RedactLoggedHeaders(_ => true)
+            .AddResilienceHandler("webhook-delivery", (pipeline, context) =>
+                pipeline.AddTimeout(context.ServiceProvider.GetRequiredService<IOptions<OutboxOptions>>().Value.DeliveryTimeout));
     }
 
     private static void AddProviderClient(this IServiceCollection services)
