@@ -21,7 +21,8 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
         + " AND [NextAttemptAt] <= @now ORDER BY [NextAttemptAt]) "
         + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token OUTPUT inserted.[Id] AS [Value];";
 
-    // Same as WebhookDelivery.Claim, done set-based.
+    // The only place a delivery is claimed: it counts the attempt, moves NextAttemptAt to the end of the lease and
+    // sets a new LockToken, which WebhookDelivery checks before an attempt can end.
     private const string ClaimDeliveriesSql =
         "WITH batch AS (SELECT TOP (@batchSize) * FROM [WebhookDeliveries] WITH (ROWLOCK, UPDLOCK, READPAST) WHERE "
         + WebhookDeliveryConfiguration.PendingFilter

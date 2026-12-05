@@ -61,23 +61,7 @@ public sealed class WebhookDelivery
         return new WebhookDelivery(Guid.CreateVersion7(now), outboxMessageId, subscriptionId, now);
     }
 
-    // The dispatcher claims in one set-based SQL statement that makes this same change. This is the rule it follows.
-    public void Claim(Guid token, TimeSpan lease, TimeProvider timeProvider)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lease, TimeSpan.Zero);
-        EnsurePending();
-
-        var now = UtcClock.Now(timeProvider);
-        if (NextAttemptAt > now)
-        {
-            throw new InvalidOperationException($"Delivery {Id} is not due until {NextAttemptAt:O}.");
-        }
-
-        Attempts++;
-        NextAttemptAt = now + lease;
-        LockToken = token;
-    }
-
+    // Claiming happens only in OutboxStore's set-based SQL, which counts the attempt and sets the lease and LockToken.
     public void MarkDelivered(TimeProvider timeProvider)
     {
         EnsureClaimed();
