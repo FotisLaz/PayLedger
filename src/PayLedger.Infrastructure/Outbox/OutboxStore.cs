@@ -1,0 +1,124 @@
+using System.Data;
+
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+using PayLedger.Core.Outbox;
+using PayLedger.Infrastructure.Persistence;
+using PayLedger.Infrastructure.Persistence.Configurations;
+
+namespace PayLedger.Infrastructure.Outbox;
+
+// Claims work for one dispatcher at a time. UPDLOCK plus READPAST lets several API instances claim at once: each one
+// skips rows another is claiming instead of waiting for them or taking them too. Moving NextAttemptAt forward is the
+// lease, so rows held by an instance that died become due again when it runs out.
+public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider)
+{
+    // The pending filters are spliced in as SQL text, not parameters, so the optimizer can match the filtered indexes.
+    private const string ClaimMessagesSql =
+        "WITH batch AS (SELECT TOP (@batchSize) * FROM [OutboxMessages] WITH (ROWLOCK, UPDLOCK, READPAST) WHERE "
+        + OutboxMessageConfiguration.PendingFilter
+        + " AND [NextAttemptAt] <= @now ORDER BY [NextAttemptAt]) "
+        + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token OUTPUT inserted.[Id] AS [Value];";
+
+    // Same as WebhookDelivery.Claim, done set-based.
+    private const string ClaimDeliveriesSql =
+        "WITH batch AS (SELECT TOP (@batchSize) * FROM [WebhookDeliveries] WITH (ROWLOCK, UPDLOCK, READPAST) WHERE "
+        + WebhookDeliveryConfiguration.PendingFilter
+        + " AND [NextAttemptAt] <= @now ORDER BY [NextAttemptAt]) "
+        + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token, [Attempts] = [Attempts] + 1 OUTPUT inserted.[Id] AS [Value];";
+
+    // Claims due messages and turns each into one delivery per active subscription, all in one transaction, so a
+    // crash halfway leaves nothing behind and the message is simply claimed again. Returns how many it expanded.
+    public async Task<int> ExpandAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var ids = await ClaimAsync(ClaimMessagesSql, batchSize, lease, Guid.NewGuid(), cancellationToken);
+        if (ids.Count == 0)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return 0;
+        }
+
+        var messages = await db.OutboxMessages.Where(m => ids.Contains(m.Id)).ToListAsync(cancellationToken);
+        var subscriptionIds = await db.WebhookSubscriptions
+            .Where(s => s.IsActive)
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var message in messages)
+        {
+            foreach (var subscriptionId in subscriptionIds)
+            {
+                db.WebhookDeliveries.Add(WebhookDelivery.Create(message.Id, subscriptionId, timeProvider));
+            }
+
+            message.MarkProcessed(timeProvider);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return messages.Count;
+    }
+
+    // The claim commits on its own, so no transaction stays open while the deliveries are sent.
+    public async Task<IReadOnlyList<ClaimedDelivery>> ClaimDeliveriesAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        var token = Guid.NewGuid();
+
+        var ids = await ClaimAsync(ClaimDeliveriesSql, batchSize, lease, token, cancellationToken);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var claimed = await (
+            from d in db.WebhookDeliveries
+            join m in db.OutboxMessages on d.OutboxMessageId equals m.Id
+            join s in db.WebhookSubscriptions on d.SubscriptionId equals s.Id
+            where ids.Contains(d.Id) && d.LockToken == token
+            orderby d.NextAttemptAt
+            select new { Delivery = d, m.Type, m.Payload, s.Url, s.Secret, s.IsActive })
+            .ToListAsync(cancellationToken);
+
+        return [.. claimed.Select(c => new ClaimedDelivery(c.Delivery, c.Type, c.Payload, new Uri(c.Url), c.Secret, c.IsActive))];
+    }
+
+    // Saves the result of one attempt. Returns false when the lease ran out and another dispatcher claimed the
+    // delivery in the meantime; its result wins and this one is dropped.
+    public async Task<bool> SaveAttemptAsync(ClaimedDelivery claimed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(claimed);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            foreach (var entry in ex.Entries)
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            return false;
+        }
+    }
+
+    private async Task<List<Guid>> ClaimAsync(string sql, int batchSize, TimeSpan lease, Guid token, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return await db.Database
+            .SqlQueryRaw<Guid>(
+                sql,
+                new SqlParameter("@batchSize", SqlDbType.Int) { Value = batchSize },
+                new SqlParameter("@now", SqlDbType.DateTimeOffset) { Value = now },
+                new SqlParameter("@leaseEnd", SqlDbType.DateTimeOffset) { Value = now + lease },
+                new SqlParameter("@token", SqlDbType.UniqueIdentifier) { Value = token })
+            .ToListAsync(cancellationToken);
+    }
+}

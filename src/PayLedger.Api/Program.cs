@@ -7,6 +7,7 @@ using PayLedger.Api.Concurrency;
 using PayLedger.Api.Deposits;
 using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
+using PayLedger.Api.Outbox;
 using PayLedger.Api.Paging;
 using PayLedger.Api.RateLimiting;
 using PayLedger.Api.Reconciliation;
@@ -34,6 +35,7 @@ builder.Services.AddScoped<TransferExecutor>();
 builder.Services.AddScoped<DepositExecutor>();
 builder.Services.AddScoped<DepositWebhookProcessor>();
 builder.Services.AddReconciliationJob();
+builder.Services.AddOutboxDispatcher();
 
 var app = builder.Build();
 
