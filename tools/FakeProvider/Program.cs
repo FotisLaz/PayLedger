@@ -20,12 +20,14 @@ builder.Services.AddSingleton<ChargeStore>();
 builder.Services.AddSingleton<WebhookQueue>();
 builder.Services.AddHttpClient(WebhookSender.ClientName).AddStandardResilienceHandler();
 builder.Services.AddHostedService<WebhookSender>();
+builder.Services.AddSubscriber();
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 
 app.MapGet("/health/live", () => Results.Ok());
+app.MapSubscriber();
 
 app.MapPost("/charges", async (
     [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
