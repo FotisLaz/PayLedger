@@ -38,12 +38,12 @@ public sealed class MetricCapture : IDisposable
     public long Sum(string name, string? tag = null, string? value = null) =>
         _points.Where(p => p.Name == name && (tag is null || (p.Tags.TryGetValue(tag, out var v) && v == value))).Sum(p => p.Value);
 
-    // Reads the observable gauges once and returns what they reported.
+    // Reads the observable gauges once and returns what they reported this time.
     public IReadOnlyList<MetricPoint> Observe(string name)
     {
-        _points.Clear();
+        var before = _points.Count;
         _listener.RecordObservableInstruments();
-        return [.. _points.Where(p => p.Name == name)];
+        return [.. _points.Skip(before).Where(p => p.Name == name)];
     }
 
     public void Dispose() => _listener.Dispose();
