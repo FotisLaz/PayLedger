@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 
 using PayLedger.Core.Ledger;
@@ -46,7 +47,7 @@ public sealed class WebhookSubscription
     public static string GenerateSecret() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(GeneratedSecretBytes));
 
     // Only the shape of the URL. Which hosts and schemes are allowed is the caller's policy.
-    public static bool IsWellFormedUrl(Uri? url) =>
+    public static bool IsWellFormedUrl([NotNullWhen(true)] Uri? url) =>
         url is { IsAbsoluteUri: true }
         && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
         && url.UserInfo.Length == 0
