@@ -34,8 +34,9 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
         + " AND [NextAttemptAt] <= @now) "
         + "UPDATE batch SET [NextAttemptAt] = @leaseEnd, [LockToken] = @token, [Attempts] = [Attempts] + 1 OUTPUT inserted.[Id] AS [Value];";
 
-    // Uses the same filter text as the claims, so each count scans only the matching filtered index, which holds just
-    // the backlog. Under READ_COMMITTED_SNAPSHOT it doesn't wait for rows a dispatcher is claiming.
+    // Uses the same filter text as the claims. The delivery count reads IX_WebhookDeliveries_Pending, but SQL Server
+    // doesn't match IX_OutboxMessages_Pending, so the message count scans the clustered index: about 19,400 logical
+    // reads at 200,000 processed messages. Under READ_COMMITTED_SNAPSHOT it doesn't wait for rows being claimed.
     private const string CountPendingSql =
         "SELECT (SELECT COUNT_BIG(*) FROM [OutboxMessages] WHERE " + OutboxMessageConfiguration.PendingFilter + ") AS [Messages], "
         + "(SELECT COUNT_BIG(*) FROM [WebhookDeliveries] WHERE " + WebhookDeliveryConfiguration.PendingFilter + ") AS [Deliveries]";
