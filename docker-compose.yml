@@ -37,6 +37,14 @@ services:
       OTEL_METRIC_EXPORT_INTERVAL: "10000"
     ports:
       - "8080:8080"
+    # The aspnet image has bash but no curl or wget, so the check speaks HTTP over bash's /dev/tcp.
+    # /health/ready also checks SQL Server, so "healthy" means the API can serve requests.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
     depends_on:
       sql:
         condition: service_healthy
@@ -59,7 +67,24 @@ services:
     ports:
       - "8081:8080"
 
-  # Traces, metrics and logs from the api and fakeprovider. Only the UI is published, and only on this machine; OTLP
+  # The Blazor dashboard. It talks to the api over the compose network and holds no secrets: the user's API token
+  # stays in its memory. Production, so there is no developer exception page and no detailed circuit errors.
+  web:
+    build:
+      context: .
+      dockerfile: src/PayLedger.Web/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Api__BaseUrl: "http://api:8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    ports:
+      - "127.0.0.1:8082:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Traces, metrics and logs from the api, fakeprovider and web. Only the UI is published, and only on this machine; OTLP
   # (18889) stays inside the compose network. No app depends on it, so they start and run without it.
   # Log in with the URL it prints: docker compose logs aspire-dashboard
   aspire-dashboard:

@@ -35,3 +35,6 @@ jobs:
 
       - name: Docker build fakeprovider
         run: docker build -f tools/FakeProvider/Dockerfile -t payledger-fakeprovider:ci .
+
+      - name: Docker build web
+        run: docker build -f src/PayLedger.Web/Dockerfile -t payledger-web:ci .
