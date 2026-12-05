@@ -7,7 +7,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="WireMock.Net.Minimal" />
     <PackageReference Include="xunit.v3" />
