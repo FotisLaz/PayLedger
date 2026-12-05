@@ -1,6 +1,6 @@
 # PayLedger
 
-PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, card deposits through a fake external processor with signed webhooks, paged transaction history, an Admin reconciliation check, and signed outbound webhooks sent through a transactional outbox. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. Deposits use the deposit id as the processor's idempotency key, so a retry or a timeout can't charge a card twice. It's built in steps; the Roadmap below lists what's done and what comes next.
+PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, card deposits through a fake external processor with signed webhooks, paged transaction history, an Admin reconciliation check, signed outbound webhooks sent through a transactional outbox, and a Blazor dashboard that calls the API over HTTP. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. Deposits use the deposit id as the processor's idempotency key, so a retry or a timeout can't charge a card twice. It's built in steps; the Roadmap below lists what's done and what comes next.
 
 ## Features
 
@@ -42,6 +42,13 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Each webhook delivery attempt is its own trace with a span link back to the request that wrote the event (stored on the outbox message).
 - Metrics: `transfers_total` by outcome, `transfer_conflicts_total`, and `outbox_pending` by stage.
 - A dead telemetry backend doesn't slow requests, and each flush on shutdown gives up after 3 seconds (8.6 s in total in the test).
+- Blazor dashboard (MudBlazor) on `127.0.0.1:8082`: login, my accounts, account history with keyset paging, a transfer form and an Admin reconciliation page.
+- Dashboard login is a static SSR form with antiforgery. The API token stays in server memory, and the browser only gets an HttpOnly, Secure, SameSite=Strict session cookie (ADR 0011).
+- An expired session or an API 401 sends the user to the login page with a message, not to an error page.
+- Transfer form: amounts typed as `25.00` and turned into minor units without floating point, one `Idempotency-Key` per submission that a retry reuses, and replays shown as "Already sent".
+- Dashboard errors show the API's ProblemDetails title, detail and traceId, never a stack trace.
+- Dashboard API client with the standard resilience handler. It doesn't retry 429, and its total timeout stays under the 30 second idempotency lease.
+- A click in the dashboard and the API calls it makes show up as one trace in the Aspire Dashboard.
 
 ## Roadmap
 
@@ -53,7 +60,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
 - [x] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
 - [x] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
-- [ ] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
+- [x] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
 - [ ] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
@@ -71,6 +78,8 @@ curl http://localhost:8080/health/ready
 ```
 
 API docs (Development): http://localhost:8080/scalar/v1
+
+Dashboard: http://localhost:8082. Sign in as `alice`, `bob` or `admin` with `DEMO_USER_PASSWORD`. Use `localhost`, not `127.0.0.1`: the session cookie is Secure, and browsers only accept that over plain http on localhost. To send money to Bob, sign in as `bob` in a private window and copy his account id from My accounts, then paste it as "To account id". The dashboard has no secrets of its own. To run it outside Docker against the compose API: `dotnet run --project src/PayLedger.Web`.
 
 To run the API outside Docker against the compose SQL Server:
 
@@ -161,7 +170,7 @@ Set `FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE=1` in `.env` to watch the retries and 
 
 ## Observability
 
-Compose runs the Aspire Dashboard, and the api and fakeprovider export traces, metrics and logs to it over OTLP. The UI only listens on `127.0.0.1:18888`. It uses a login token that it prints when it starts, so there is no password in the repo:
+Compose runs the Aspire Dashboard, and the api, fakeprovider and web export traces, metrics and logs to it over OTLP. The UI only listens on `127.0.0.1:18888`. It uses a login token that it prints when it starts, so there is no password in the repo:
 
 ```bash
 docker compose logs aspire-dashboard | grep login
@@ -181,6 +190,8 @@ echo $TRACE_ID
 ```
 
 In **Traces**, search for that id. The trace shows the request, its SQL commands and the `payledger.event_id` of the `transfer.completed` event. A second later the dispatcher sends the webhook. Filter traces by that `payledger.event_id` to find the `webhook deliver` span, which links back to the request and has the HTTP call to fakeprovider under it. Any error response's `traceId` is the same id.
+
+From the dashboard it's simpler: each action that calls the API (`transfer submit`, `load history`, `run reconciliation` and so on) starts a trace in `payledger-web`, and the API request sits under it. An error on a dashboard page shows that trace's id.
 
 In **Metrics**, pick `payledger-api` and the `PayLedger.Api` meter:
 - `transfers_total`, split by `outcome` (succeeded, insufficient_funds, conflict and so on). Idempotent replays aren't counted.
@@ -204,4 +215,4 @@ Adding a migration doesn't connect to a database. For commands that do, set `PAY
 dotnet test
 ```
 
-Integration tests start SQL Server with Testcontainers, so Docker must be running.
+Integration tests start SQL Server with Testcontainers, so Docker must be running. The dashboard tests (`tests/PayLedger.Web.Tests`: unit, bUnit, and WebApplicationFactory against a WireMock stand-in for the API) don't need Docker.
