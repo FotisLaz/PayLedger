@@ -35,6 +35,13 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Webhook subscriptions (Admin): `POST /api/v1/webhook-subscriptions` returns a generated signing secret once, and `DELETE` deactivates a subscription and cancels its pending deliveries.
 - Subscriber URLs must be https on a public host, and the client refuses private and internal addresses again when it connects.
 - FakeProvider's `/subscriber` checks the signature of each delivery and lists the last 50, to see webhooks by hand in compose.
+- OpenTelemetry traces, metrics and logs for ASP.NET Core, HttpClient and SQL commands, exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- Aspire Dashboard in compose on `127.0.0.1:18888`, with browser token login and nothing in the repo.
+- Telemetry carries no secrets or personal data: no SQL parameters, bodies, headers, Idempotency-Keys or subscriber URL paths, checked by a test.
+- Logs carry TraceId and SpanId, and ProblemDetails `traceId` is the request's trace id.
+- Each webhook delivery attempt is its own trace with a span link back to the request that wrote the event (stored on the outbox message).
+- Metrics: `transfers_total` by outcome, `transfer_conflicts_total`, and `outbox_pending` by stage.
+- A dead telemetry backend doesn't slow requests, and shutdown stays bounded by a 3 second export timeout.
 
 ## Roadmap
 
@@ -45,7 +52,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
 - [x] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
 - [x] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
-- [ ] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
+- [x] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
 - [ ] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
 - [ ] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
@@ -134,6 +141,8 @@ Every active subscription gets `transfer.completed`, `deposit.succeeded` and `de
 - `Webhook-Attempt`: 1 for the first try.
 - `Webhook-Timestamp` and `Webhook-Signature: v1=<hex>`: HMAC-SHA256 of `"{timestamp}.{raw body}"` with the subscription's secret, the same scheme as the provider webhooks in ADR 0007. Reject timestamps more than 5 minutes off.
 
+We don't send `traceparent` to subscribers. `Webhook-Id` is the handle to correlate a delivery with us (ADR 0010).
+
 ```bash
 curl -s -X POST http://localhost:8080/api/v1/webhook-subscriptions \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
@@ -149,6 +158,36 @@ curl -s http://localhost:8081/subscriber
 ```
 
 Set `FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE=1` in `.env` to watch the retries and the dead letter. Outside Docker, `appsettings.Development.json` allows http to `localhost` only.
+
+## Observability
+
+Compose runs the Aspire Dashboard, and the api and fakeprovider export traces, metrics and logs to it over OTLP. The UI only listens on `127.0.0.1:18888`. It uses a login token that it prints when it starts, so there is no password in the repo:
+
+```bash
+docker compose logs aspire-dashboard | grep login
+```
+
+Open the `http://localhost:18888/login?t=...` URL from that line. A new token is made every time the container starts.
+
+To find one transfer's trace, send it with a trace id you know:
+
+```bash
+TRACE_ID=$(openssl rand -hex 16)
+curl -s -X POST http://localhost:8080/api/v1/transfers \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" -H "traceparent: 00-$TRACE_ID-$(openssl rand -hex 8)-01" \
+  -d '{"sourceAccountId":"<your account id>","destinationAccountId":"<other account id>","amount":2500,"currency":"EUR"}'
+echo $TRACE_ID
+```
+
+In **Traces**, search for that id. The trace shows the request, its SQL commands and the `payledger.event_id` of the `transfer.completed` event. A second later the dispatcher sends the webhook. Filter traces by that `payledger.event_id` to find the `webhook deliver` span, which links back to the request and has the HTTP call to fakeprovider under it. Any error response's `traceId` is the same id.
+
+In **Metrics**, pick `payledger-api` and the `PayLedger.Api` meter:
+- `transfers_total`, split by `outcome` (succeeded, insufficient_funds, conflict and so on). Idempotent replays aren't counted.
+- `transfer_conflicts_total`: concurrency conflicts that a transfer retried or gave up on. Send a few transfers from one account at once to see it move.
+- `outbox_pending`, split by `stage` (`message` and `delivery`). Set `FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE=1` to watch deliveries pile up. Each instance counts the whole database every 15 seconds, so aggregate instances with max, not sum.
+
+Telemetry never includes request or response bodies, headers, SQL parameters, Idempotency-Keys, passwords or subscriber URL paths. Outside compose nothing is exported unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 
 ## Migrations
 
