@@ -87,24 +87,28 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
         return [.. claimed.Select(c => new ClaimedDelivery(c.Delivery, c.Type, c.Payload, new Uri(c.Url), c.Secret, c.IsActive))];
     }
 
-    // Saves the result of one attempt. Returns false when the lease ran out and another dispatcher claimed the
-    // delivery in the meantime; its result wins and this one is dropped.
-    public async Task<bool> SaveAttemptAsync(ClaimedDelivery claimed, CancellationToken cancellationToken)
+    // Saves the result of this one delivery's attempt. The other deliveries of the same claim share the DbContext, so
+    // they must still be unchanged; their results are saved one at a time by their own calls. Returns false when the
+    // lease ran out and another dispatcher claimed the delivery in the meantime; its result wins and this one is dropped.
+    public async Task<bool> SaveAttemptAsync(WebhookDelivery delivery, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(claimed);
+        ArgumentNullException.ThrowIfNull(delivery);
+
+        var entry = db.Entry(delivery);
+        if (entry.State != EntityState.Modified
+            || db.ChangeTracker.Entries().Any(e => e.Entity != delivery && e.State != EntityState.Unchanged))
+        {
+            throw new InvalidOperationException($"Only the attempt of delivery {delivery.Id} may be pending when it is saved.");
+        }
 
         try
         {
             await db.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateConcurrencyException ex)
+        catch (DbUpdateConcurrencyException)
         {
-            foreach (var entry in ex.Entries)
-            {
-                entry.State = EntityState.Detached;
-            }
-
+            entry.State = EntityState.Detached;
             return false;
         }
     }
