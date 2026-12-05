@@ -279,15 +279,21 @@ public class OutboxDispatcherTests(ApiFactory factory)
     public async Task Two_dispatchers_running_at_once_expand_and_send_each_event_once()
     {
         await using var subscriber = await TestSubscriber.StartAsync(factory);
-        subscriber.Answer(200, delay: TimeSpan.FromMilliseconds(30));
         await using var first = factory.WithWebHostBuilder(b => b.UseSetting("Outbox:BatchSize", "5"));
         await using var second = factory.WithWebHostBuilder(b => b.UseSetting("Outbox:BatchSize", "5"));
+
+        // Both hosts run once before the events exist, so both are started and have dispatched before this round. The
+        // subscriber's delay keeps the delivery stage long enough for both of them to take part.
+        await first.DispatchAsync();
+        await second.DispatchAsync();
+        subscriber.Answer(200, delay: TimeSpan.FromMilliseconds(100));
         var eventIds = await factory.EnqueueEventsAsync(40);
 
-        var reports = await Task.WhenAll(first.DispatchAsync(), second.DispatchAsync());
+        var reports = await Task.WhenAll(Task.Run(first.DispatchAsync, _ct), Task.Run(second.DispatchAsync, _ct));
         await factory.DispatchAsync();
 
         Assert.All(reports, r => Assert.Equal(0, r.LostClaims));
+        Assert.All(reports, r => Assert.True(r.Delivered > 0, $"A dispatcher delivered nothing: {string.Join(" / ", reports.Select(x => x.ToString()))}"));
         foreach (var eventId in eventIds)
         {
             var delivery = await factory.DeliveryAsync(eventId, subscriber);
