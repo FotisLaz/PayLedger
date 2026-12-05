@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
+using PayLedger.Api.Outbox;
 using PayLedger.Api.Webhooks;
 using PayLedger.Core.Outbox;
 using PayLedger.Core.Users;
@@ -126,6 +129,36 @@ public class WebhookSubscriptionsApiTests(ApiFactory factory)
         Assert.Equal(WebhookDeliveryStatus.Cancelled, cancelled.Status);
         Assert.Null(cancelled.LockToken);
         Assert.DoesNotContain(await factory.DeliveriesAsync(laterEvent), d => d.SubscriptionId == created.Id);
+    }
+
+    // DELETE runs while the dispatcher is waiting for the subscriber's answer. The send is already on the wire, so
+    // the delivery has to record what really happened instead of being cancelled under the dispatcher.
+    [Fact]
+    public async Task Deleting_a_subscription_while_a_delivery_is_in_flight_records_its_real_outcome()
+    {
+        var logs = new CapturingLoggerProvider();
+        await using var host = factory.WithWebHostBuilder(b => b
+            .UseSetting("Outbox:DeliveryTimeout", "00:00:05")
+            .ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+        using var admin = await AdminAsync(factory);
+        await using var subscriber = await TestSubscriber.StartAsync(factory);
+        using var held = subscriber.HoldRequests();
+        var eventId = await factory.TransferEventAsync();
+        await factory.ExpandAsync();
+
+        var dispatch = host.DispatchAsync();
+        await held.Arrived.WaitAsync(TimeSpan.FromSeconds(10), _ct);
+        var deleted = await admin.DeleteAsync($"{Url}/{subscriber.SubscriptionId}", _ct);
+        held.Release();
+        var report = await dispatch;
+        var delivery = await factory.DeliveryAsync(eventId, subscriber);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.False((await FindAsync(subscriber.SubscriptionId))!.IsActive);
+        Assert.Equal(WebhookDeliveryStatus.Delivered, delivery.Status);
+        Assert.Equal(0, report.LostClaims);
+        Assert.DoesNotContain(logs.For<OutboxDispatcher>(), l => l.Level == LogLevel.Warning);
+        Assert.Single(subscriber.RequestsFor(eventId));
     }
 
     [Fact]
