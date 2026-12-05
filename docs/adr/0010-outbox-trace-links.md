@@ -17,7 +17,7 @@ A, with B kept as well. A new nullable `TraceParent varchar(55)` column holds `A
 
 A' lost because one trace would stretch over hours of retries and a dead letter, and each attempt would show up as a late child of a request that ended long ago. B alone lost because it's a two-step lookup by hand. It's still useful when the stored context points at a trace that was never sampled or has already expired.
 
-Subscribers don't get our `traceparent`. They are third parties, the header isn't covered by the signature, and it would show them our trace ids and sampling decisions. `Webhook-Id` is their correlation handle. The provider client does send it, because the provider is a partner we call ourselves.
+Subscribers don't get our `traceparent`. They are third parties, the header isn't covered by the signature, and it would show them our trace ids and sampling decisions. `Webhook-Id` is their correlation handle. The provider client does send it, so FakeProvider's spans join the deposit trace in the dashboard. With a real processor I'd revisit that: it would most likely ignore the header, but it would still see our trace ids.
 
 ## Consequences
 
