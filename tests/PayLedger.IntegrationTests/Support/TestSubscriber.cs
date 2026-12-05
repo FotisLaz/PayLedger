@@ -5,11 +5,33 @@ using Microsoft.Extensions.DependencyInjection;
 using PayLedger.Core.Webhooks;
 using PayLedger.Infrastructure.Persistence;
 
+using WireMock;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
 
 namespace PayLedger.IntegrationTests.Support;
+
+public sealed class HeldRequest : IDisposable
+{
+    private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(10);
+
+    private readonly TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly ManualResetEventSlim _released = new();
+
+    public Task Arrived => _arrived.Task;
+
+    public void Release() => _released.Set();
+
+    public void Dispose() => _released.Dispose();
+
+    // Runs on WireMock's request thread and blocks it until the test releases the request.
+    internal void Arrive()
+    {
+        _arrived.TrySetResult();
+        _released.Wait(MaxHold);
+    }
+}
 
 public sealed record ReceivedWebhook(string? EventId, string? Attempt, string? Timestamp, string? Signature, string? ContentType, string Body);
 
@@ -49,6 +71,19 @@ public sealed class TestSubscriber : IAsyncDisposable
         Server.ResetMappings();
         var response = Response.Create().WithStatusCode(statusCode);
         Server.Given(Hooks()).RespondWith(delay is { } d ? response.WithDelay(d) : response);
+    }
+
+    // Answers 200, but only once the test releases the request, so the test can act while a send is on the wire.
+    public HeldRequest HoldRequests()
+    {
+        var held = new HeldRequest();
+        Server.ResetMappings();
+        Server.Given(Hooks()).RespondWith(Response.Create().WithCallback(_ =>
+        {
+            held.Arrive();
+            return new ResponseMessage { StatusCode = 200 };
+        }));
+        return held;
     }
 
     public void FailThenAccept(int failures, int statusCode)
