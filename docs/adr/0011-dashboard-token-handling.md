@@ -14,7 +14,7 @@ A server-side session store. Login is a static SSR form with antiforgery that po
 
 A circuit gets the user that ASP.NET Core captured when the circuit started, and that user has a random `sid` claim. On each call the typed client reads `sid` from `AuthenticationStateProvider`, looks up the token and sets `Authorization`. It's not a DelegatingHandler, because IHttpClientFactory builds handlers in its own DI scope, which doesn't see the circuit's user. The lookup costs a dictionary read per call, but signing out or expiry takes effect in open circuits at once. Copying the token into the circuit at start would keep a revoked session working until the tab closed.
 
-Browser storage lost because any XSS could read the token. `SaveTokens` lost because the token would leave the server, encrypted but about 1.5 KB on every request, and signing out couldn't revoke a copied cookie.
+Browser storage lost because any XSS could read the token. `SaveTokens` lost because the token would leave the server and ride, encrypted, on every request, and signing out couldn't revoke a copied cookie.
 
 ## Consequences
 
