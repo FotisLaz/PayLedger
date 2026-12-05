@@ -4,8 +4,10 @@ using PayLedger.Api.Concurrency;
 using PayLedger.Core.Deposits;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
+using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Deposits;
 using PayLedger.Infrastructure.Idempotency;
+using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Provider;
 
@@ -18,6 +20,7 @@ namespace PayLedger.Api.Deposits;
 public sealed class DepositExecutor(
     PayLedgerDbContext db,
     IdempotencyStore idempotency,
+    OutboxWriter outbox,
     OptimisticRetry retry,
     ProviderClient provider,
     TimeProvider timeProvider,
@@ -108,7 +111,9 @@ public sealed class DepositExecutor(
                 break;
             case ChargeOutcome.Rejected rejected when deposit.Status == DepositStatus.Pending:
                 deposit.Fail(rejected.Reason, timeProvider);
-                return render(new DepositOutcome.Rejected(DepositDto.From(deposit)));
+                var failed = DepositDto.From(deposit);
+                outbox.Enqueue(WebhookEventTypes.DepositFailed, failed);
+                return render(new DepositOutcome.Rejected(failed));
         }
 
         return render(new DepositOutcome.Accepted(DepositDto.From(deposit)));

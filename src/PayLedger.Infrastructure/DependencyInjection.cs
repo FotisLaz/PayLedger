@@ -11,6 +11,7 @@ using PayLedger.Infrastructure.Deposits;
 using PayLedger.Infrastructure.HealthChecks;
 using PayLedger.Infrastructure.History;
 using PayLedger.Infrastructure.Idempotency;
+using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Provider;
 using PayLedger.Infrastructure.Reconciliation;
@@ -42,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IdempotencyStore>();
         services.AddScoped<SettlementAccounts>();
         services.AddScoped<DepositQueries>();
+        services.AddScoped<OutboxWriter>();
         services.AddProviderClient();
 
         services.AddHealthChecks()
