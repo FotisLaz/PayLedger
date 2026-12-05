@@ -23,6 +23,10 @@ public class OutboxDispatcherTests(ApiFactory factory)
     private static readonly TimeSpan BaseDelay = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(1);
 
+    // Only the dispatcher's claim of messages. The outbox pending monitor also reads [OutboxMessages], and a fault aimed
+    // at every command on that table could hit its count instead of the dispatcher.
+    private const string OutboxClaim = "FROM [OutboxMessages] WITH (ROWLOCK, UPDLOCK, READPAST)";
+
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
     [Fact]
@@ -426,7 +430,7 @@ public class OutboxDispatcherTests(ApiFactory factory)
         await using var subscriber = await TestSubscriber.StartAsync(factory);
         var eventId = await factory.TransferEventAsync();
 
-        faults.FailCommands(sql => sql.Contains("[OutboxMessages]", StringComparison.Ordinal), once: true);
+        faults.FailCommands(sql => sql.Contains(OutboxClaim, StringComparison.Ordinal), once: true);
         var failed = await host.Services.GetRequiredService<OutboxDispatcher>().RunOnceAsync(_ct);
         var requestsAfterFailure = subscriber.RequestsFor(eventId);
         await host.DispatchAsync();
@@ -467,7 +471,7 @@ public class OutboxDispatcherTests(ApiFactory factory)
         }));
 
         faults.FailCommands(
-            sql => sql.Contains("[OutboxMessages]", StringComparison.Ordinal),
+            sql => sql.Contains(OutboxClaim, StringComparison.Ordinal),
             once: true,
             () => new InvalidOperationException("A bug in our code."));
         var failed = await host.Services.GetRequiredService<OutboxDispatcher>().RunOnceAsync(_ct);
