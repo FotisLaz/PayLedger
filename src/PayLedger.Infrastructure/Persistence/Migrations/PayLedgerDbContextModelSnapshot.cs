@@ -343,6 +343,8 @@ namespace PayLedger.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_OutboxMessages_Pending")
                         .HasFilter("[ProcessedAt] IS NULL");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("NextAttemptAt"), new[] { "ProcessedAt" });
+
                     b.HasIndex("CreatedAt", "Id")
                         .HasDatabaseName("IX_OutboxMessages_CreatedAt");
 
@@ -398,6 +400,8 @@ namespace PayLedger.Infrastructure.Persistence.Migrations
                     b.HasIndex("NextAttemptAt")
                         .HasDatabaseName("IX_WebhookDeliveries_Pending")
                         .HasFilter("[Status] = 'Pending'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("NextAttemptAt"), new[] { "Attempts" });
 
                     b.HasIndex("SubscriptionId");
 
