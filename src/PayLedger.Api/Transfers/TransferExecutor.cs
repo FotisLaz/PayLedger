@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using PayLedger.Api.Concurrency;
 using PayLedger.Core.Idempotency;
 using PayLedger.Core.Ledger;
+using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Idempotency;
+using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.Api.Transfers;
@@ -11,12 +13,13 @@ namespace PayLedger.Api.Transfers;
 public sealed class TransferExecutor(
     PayLedgerDbContext db,
     IdempotencyStore idempotency,
+    OutboxWriter outbox,
     OptimisticRetry retry,
     TimeProvider timeProvider,
     ILogger<TransferExecutor> logger)
 {
     // Returns null when the accounts stayed busy for every attempt or the claim was taken over; the client should retry with the same key.
-    // Entries, balances and the completed idempotency record are written by one SaveChanges, which is one database transaction.
+    // Entries, balances, the completed idempotency record and the outbox event are written by one SaveChanges, which is one database transaction.
     public async Task<StoredResponse?> TryExecuteAsync(
         TransferCommand command, IdempotencyRecord claim, Func<TransferOutcome, StoredResponse> render, CancellationToken cancellationToken)
     {
@@ -75,6 +78,10 @@ public sealed class TransferExecutor(
         {
             var transaction = Transfer.Post(source, destination, command.Amount, timeProvider);
             db.LedgerTransactions.Add(transaction);
+            outbox.Enqueue(
+                WebhookEventTypes.TransferCompleted,
+                new TransferResponse(
+                    transaction.Id, source.Id, destination.Id, command.Amount.MinorUnits, command.Amount.Currency.Code, transaction.CreatedAt));
             return new TransferOutcome.Succeeded(transaction.Id, transaction.CreatedAt);
         }
         catch (InsufficientFundsException)
