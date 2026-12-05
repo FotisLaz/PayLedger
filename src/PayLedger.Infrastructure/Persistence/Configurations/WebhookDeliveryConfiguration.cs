@@ -31,7 +31,13 @@ internal sealed class WebhookDeliveryConfiguration : IEntityTypeConfiguration<We
 
         // One delivery per event and subscription, even if two expansions of the same message ever overlapped.
         builder.HasIndex(d => new { d.OutboxMessageId, d.SubscriptionId }).IsUnique();
-        builder.HasIndex(d => d.NextAttemptAt).HasFilter(PendingFilter).HasDatabaseName(PendingIndex);
+
+        // The claim reads Attempts to add one to it. Without it in the index each claimed row needs a lookup, and
+        // the optimizer scans the clustered index instead. Every column the claim reads has to be here.
+        builder.HasIndex(d => d.NextAttemptAt)
+            .HasFilter(PendingFilter)
+            .IncludeProperties(d => d.Attempts)
+            .HasDatabaseName(PendingIndex);
 
         builder.HasOne<OutboxMessage>().WithMany().HasForeignKey(d => d.OutboxMessageId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<WebhookSubscription>().WithMany().HasForeignKey(d => d.SubscriptionId).OnDelete(DeleteBehavior.Restrict);

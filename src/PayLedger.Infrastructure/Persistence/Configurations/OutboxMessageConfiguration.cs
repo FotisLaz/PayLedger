@@ -27,7 +27,12 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(m => m.ProcessedAt).HasPrecision(7);
         builder.Property(m => m.TraceParent).HasMaxLength(OutboxMessage.TraceParentLength).IsUnicode(false);
 
-        // Processed messages leave this index, so the claim seeks a structure as small as the backlog.
-        builder.HasIndex(m => m.NextAttemptAt).HasFilter(PendingFilter).HasDatabaseName(PendingIndex);
+        // Processed messages leave this index, so the claim and the pending count seek a structure as small as the
+        // backlog. SQL Server still checks the IS NULL filter on every row it reads, so ProcessedAt has to be in the
+        // index. Without it each row needs a lookup, and the optimizer scans the clustered index instead.
+        builder.HasIndex(m => m.NextAttemptAt)
+            .HasFilter(PendingFilter)
+            .IncludeProperties(m => m.ProcessedAt)
+            .HasDatabaseName(PendingIndex);
     }
 }
