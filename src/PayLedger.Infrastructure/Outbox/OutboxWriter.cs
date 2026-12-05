@@ -24,7 +24,8 @@ public sealed class OutboxWriter(PayLedgerDbContext db, TimeProvider timeProvide
         var message = OutboxMessage.Create(
             type,
             (id, createdAt) => JsonSerializer.Serialize(new Envelope<T>(id, type, createdAt, data), Json),
-            timeProvider);
+            timeProvider,
+            Activity.Current?.Id);
         db.OutboxMessages.Add(message);
         Activity.Current?.SetTag(EventIdTag, message.Id.ToString());
         return message;

@@ -87,10 +87,10 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
             join s in db.WebhookSubscriptions on d.SubscriptionId equals s.Id
             where ids.Contains(d.Id) && d.LockToken == token
             orderby d.NextAttemptAt
-            select new { Delivery = d, m.Type, m.Payload, s.Url, s.Secret, s.IsActive })
+            select new { Delivery = d, m.Type, m.Payload, m.TraceParent, s.Url, s.Secret, s.IsActive })
             .ToListAsync(cancellationToken);
 
-        return [.. claimed.Select(c => new ClaimedDelivery(c.Delivery, c.Type, c.Payload, new Uri(c.Url), c.Secret, c.IsActive))];
+        return [.. claimed.Select(c => new ClaimedDelivery(c.Delivery, c.Type, c.Payload, c.TraceParent, new Uri(c.Url), c.Secret, c.IsActive))];
     }
 
     // Saves the result of this one delivery's attempt. The other deliveries of the same claim share the DbContext, so

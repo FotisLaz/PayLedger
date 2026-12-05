@@ -25,6 +25,7 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(m => m.CreatedAt).HasPrecision(7);
         builder.Property(m => m.NextAttemptAt).HasPrecision(7);
         builder.Property(m => m.ProcessedAt).HasPrecision(7);
+        builder.Property(m => m.TraceParent).HasMaxLength(OutboxMessage.TraceParentLength).IsUnicode(false);
 
         // Processed messages leave this index, so the claim seeks a structure as small as the backlog.
         builder.HasIndex(m => m.NextAttemptAt).HasFilter(PendingFilter).HasDatabaseName(PendingIndex);

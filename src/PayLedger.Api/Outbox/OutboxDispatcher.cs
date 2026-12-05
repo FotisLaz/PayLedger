@@ -188,7 +188,8 @@ public sealed class OutboxDispatcher(
                     new("payledger.delivery_id", c.Delivery.Id.ToString()),
                     new("payledger.subscription_id", c.Delivery.SubscriptionId.ToString()),
                     new("webhook.attempt", c.Delivery.Attempts),
-                ]);
+                ],
+                links: LinkToWriter(c.TraceParent));
 
             var result = await client.SendAsync(c.Url, c.Secret, c.EventId, c.Delivery.Attempts, c.Payload, cancellationToken);
             activity?.SetTag("webhook.outcome", result.Delivered ? "delivered" : "failed");
@@ -204,6 +205,13 @@ public sealed class OutboxDispatcher(
             Activity.Current = ambient;
         }
     }
+
+    // A link, not a parent: retries can run hours after the request, and one trace shouldn't stretch over all of them.
+    // A missing or unreadable trace parent only means there is no link.
+    private static ActivityLink[] LinkToWriter(string? traceParent) =>
+        traceParent is not null && ActivityContext.TryParse(traceParent, traceState: null, out var writer)
+            ? [new ActivityLink(writer)]
+            : [];
 
     private void Apply(ClaimedDelivery claimed, DeliveryResult? result, DeliveryRetryPolicy policy)
     {
