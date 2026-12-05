@@ -42,9 +42,9 @@ public sealed class WebhookSubscriptionsController(
             new WebhookSubscriptionCreatedResponse(subscription.Id, subscription.Url, subscription.Secret, subscription.CreatedAt));
     }
 
-    // Deactivates rather than deletes, because deliveries keep pointing at the subscription. Its pending deliveries are
-    // cancelled in the same transaction. Clearing LockToken makes a dispatcher that is sending one of them right now
-    // fail its token check instead of writing over the cancellation.
+    // Deactivates rather than deletes, because deliveries keep pointing at the subscription. Pending deliveries that no
+    // dispatcher holds are cancelled in the same transaction. A claimed one may already be on the wire, so it is left
+    // to record its real outcome; if that attempt fails, the next claim sees the inactive subscription and cancels it.
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -64,12 +64,11 @@ public sealed class WebhookSubscriptionsController(
 
         var now = timeProvider.GetUtcNow();
         await db.WebhookDeliveries
-            .Where(d => d.SubscriptionId == id && d.Status == WebhookDeliveryStatus.Pending)
+            .Where(d => d.SubscriptionId == id && d.Status == WebhookDeliveryStatus.Pending && d.LockToken == null)
             .ExecuteUpdateAsync(
                 set => set
                     .SetProperty(d => d.Status, WebhookDeliveryStatus.Cancelled)
-                    .SetProperty(d => d.CompletedAt, now)
-                    .SetProperty(d => d.LockToken, (Guid?)null),
+                    .SetProperty(d => d.CompletedAt, now),
                 cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
