@@ -141,7 +141,7 @@ public sealed class DepositExecutor(
         {
             case SaveStatus.Saved when result.Value is null:
             case SaveStatus.ClaimLost:
-                logger.LogWarning("Idempotency claim {Key} was taken over before the deposit finished", claim.Key);
+                logger.LogWarning("The idempotency claim was taken over before the deposit finished");
                 return new DepositResult.Busy();
             case SaveStatus.Conflicted:
                 await idempotency.TryReleaseAsync(claim);
