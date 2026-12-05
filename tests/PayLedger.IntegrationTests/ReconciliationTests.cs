@@ -240,6 +240,23 @@ public class ReconciliationTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Reconciliation_run_with_the_database_unreachable_logs_an_error_without_sql_server_text()
+    {
+        var logs = new CapturingLoggerProvider();
+        await using var host = factory.WithWebHostBuilder(b => b
+            .UseUnreachableDatabase()
+            .ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+
+        var failed = await host.Services.GetRequiredService<ReconciliationJob>().RunOnceAsync(_ct);
+
+        Assert.Null(failed);
+        var error = Assert.Single(logs.For<ReconciliationJob>(), l => l.Level >= LogLevel.Warning);
+        Assert.Equal(LogLevel.Error, error.Level);
+        Assert.Null(error.Exception);
+        Assert.Contains("SqlException", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Reconciliation_run_cancelled_by_shutdown_is_not_logged_as_an_error()
     {
         var logs = new CapturingLoggerProvider();

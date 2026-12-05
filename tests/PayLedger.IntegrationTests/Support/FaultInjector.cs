@@ -12,6 +12,7 @@ public sealed class FaultInjector
     private const string TransferWrite = "INSERT INTO [LedgerEntries]";
 
     private volatile Func<string, bool>? _failCommand;
+    private volatile Func<Exception> _exception = () => new SimulatedDatabaseFailure();
     private volatile bool _failOnce;
     private volatile bool _failNextTransferCommit;
     private volatile bool _transferWritten;
@@ -25,8 +26,9 @@ public sealed class FaultInjector
 
     public void FailNextTransferWrite() => FailCommands(sql => sql.Contains(TransferWrite, StringComparison.Ordinal), once: true);
 
-    public void FailCommands(Func<string, bool> predicate, bool once = false)
+    public void FailCommands(Func<string, bool> predicate, bool once = false, Func<Exception>? exception = null)
     {
+        _exception = exception ?? (() => new SimulatedDatabaseFailure());
         _failOnce = once;
         _failCommand = predicate;
     }
@@ -48,7 +50,7 @@ public sealed class FaultInjector
                 _failCommand = null;
             }
 
-            throw new SimulatedDatabaseFailure();
+            throw _exception();
         }
 
         if (command.CommandText.Contains(TransferWrite, StringComparison.Ordinal))
