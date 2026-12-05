@@ -35,4 +35,4 @@ Both claims dropped the `ORDER BY`. The scan now stops after the batch, and the 
 - `Second_dispatcher_expands_other_messages_while_a_claim_is_held_open` pauses an expansion right after its claim, and `Second_dispatcher_claims_other_deliveries_while_a_claim_is_held_open` holds a delivery claim in an open transaction. Both assert that a second claim gets 5 other rows, and both failed with the `ORDER BY`.
 - The two-dispatchers test now asserts that each dispatcher delivered at least one event. It passed 10 runs out of 10 after the fix.
 - For a queue claim with `UPDLOCK, READPAST`, I check the locks the first claim still holds, not only how many rows it got.
-- The outbox has no cleanup yet, so the tables grow. Step 9 checks that the claim seeks the filtered index on large tables instead of scanning the clustered index.
+- The outbox has no cleanup yet, so the tables grow. Correction: the clustered index scans in the plans above weren't a cost choice for a small table. Both claims scanned at 200,000 rows too, because the filtered indexes lacked a column the claims read. See the postmortem `2026-12-05-filtered-index-not-used.md`.
