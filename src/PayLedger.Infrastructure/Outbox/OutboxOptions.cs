@@ -29,8 +29,9 @@ public sealed class OutboxOptions
     [Range(typeof(TimeSpan), "00:00:00.001", "1.00:00:00")]
     public TimeSpan RetryMaxDelay { get; init; } = TimeSpan.FromHours(1);
 
-    // The only timeout on a delivery attempt. Retries are the dispatcher's job, not the HTTP client's.
-    [Range(typeof(TimeSpan), "00:00:00.100", "00:02:00")]
+    // The only timeout on a delivery attempt. Retries are the dispatcher's job, not the HTTP client's. Capped below the
+    // host's 30 second default shutdown timeout, because sends already started finish during shutdown.
+    [Range(typeof(TimeSpan), "00:00:00.100", "00:00:20")]
     public TimeSpan DeliveryTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     public DeliveryRetryPolicy RetryPolicy => new(MaxAttempts, RetryBaseDelay, RetryMaxDelay);
