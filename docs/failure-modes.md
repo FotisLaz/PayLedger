@@ -44,9 +44,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** SQL Server stops answering during a scheduled reconciliation run.
 
-**What the system does:** the job logs the error and waits for the next tick, 15 minutes by default. The API keeps running, because an unhandled exception in a background service would stop the host. On shutdown the job stops quietly and doesn't log the cancellation as an error.
+**What the system does:** the job logs an error and waits for the next tick, 15 minutes by default. When the failure comes from SQL Server, the log holds only the exception type and the SQL error number, because SQL Server's message can contain row values. Any other exception is logged with its stack trace. The API keeps running, because an unhandled exception in a background service would stop the host. On shutdown the job stops quietly and doesn't log the cancellation as an error.
 
-**Tests:** `ReconciliationTests.Reconciliation_job_survives_a_database_failure_and_runs_again_next_time`, `Reconciliation_run_cancelled_by_shutdown_is_not_logged_as_an_error`, `ReconciliationJobTests.Job_stops_quietly_when_the_host_shuts_down`.
+**Tests:** `ReconciliationTests.Reconciliation_job_survives_a_database_failure_and_runs_again_next_time`, `Reconciliation_run_with_the_database_unreachable_logs_an_error_without_sql_server_text`, `Reconciliation_run_cancelled_by_shutdown_is_not_logged_as_an_error`, `ReconciliationJobTests.Job_stops_quietly_when_the_host_shuts_down`.
 
 ## Provider is slow
 
@@ -169,9 +169,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** SQL Server stops answering while the dispatcher claims, expands or saves a result.
 
-**What the system does:** the run is logged as an error and the next tick, 1 second later, tries again. The API keeps running. An expansion rolls back as a whole. A delivery whose result couldn't be saved stays claimed until its lease runs out and is then sent again.
+**What the system does:** the run is logged as an error and the next tick, 1 second later, tries again. A SQL Server failure is logged with its exception type and SQL error number only, and any other exception with its stack trace. The API keeps running. An expansion rolls back as a whole. A delivery whose result couldn't be saved stays claimed until its lease runs out and is then sent again.
 
-**Test:** `OutboxDispatcherTests.Dispatcher_survives_a_database_failure_and_delivers_on_the_next_run`.
+**Tests:** `OutboxDispatcherTests.Dispatcher_survives_a_database_failure_and_delivers_on_the_next_run`, `Dispatcher_run_with_the_database_unreachable_logs_an_error_without_sql_server_text`, `Dispatcher_run_that_fails_with_a_non_sql_exception_logs_it_with_the_exception`.
 
 ## Subscriber URL points inside our network
 
@@ -183,3 +183,24 @@ What the system does when a dependency or a client misbehaves, and the test that
 - Hosts in `Webhooks:InsecureHostAllowlist` skip both checks and may use http. It's empty by default. `appsettings.Development.json` sets `localhost`, and compose sets `fakeprovider`.
 
 **Tests:** `OutboxDispatcherTests.Delivery_to_a_private_address_is_blocked_at_connect_time`, `WebhookSubscriptionsApiTests.Subscription_url_with_a_private_or_internal_host_is_rejected`, `SubscriberUrlPolicyTests`, `BlockedAddressesTests`.
+
+## Telemetry backend is down
+
+**What fails:** the OTLP endpoint (the Aspire Dashboard in compose) is stopped, refuses connections, or accepts them and never answers.
+
+**What the system does:**
+- Requests never wait on telemetry. Spans and log records go into in-memory queues, and background threads export them. Each export call gives up after 3 seconds (`OTEL_EXPORTER_OTLP_TIMEOUT`, 10 seconds by default).
+- Spans: a queue of 2048, exported every 5 seconds in batches of up to 512. Logs: a queue of 2048, exported every second in batches of up to 512. Metrics are read and exported every 60 seconds, every 10 in compose.
+- When a queue is full, new spans or log records are dropped, not buffered. The drops are only counted on the SDK's EventSource. Memory stays bounded, and the data from the outage is lost.
+- Nothing depends on the dashboard to start. In compose the api has no `depends_on` on it.
+- Shutdown flushes each of the 3 providers once, and each flush is bounded by the export timeout. With an endpoint that never answers, stopping the host took 8.6 seconds in the test, against the 30 second shutdown timeout. With a refused connection it took well under a second.
+
+**Tests:** `TelemetryBackendTests.Api_keeps_serving_and_shuts_down_in_time_when_the_telemetry_backend_is_down`, for a black hole and a refused port: 20 transfers all return 201, `/health/ready` returns 200, the black hole saw export connections, and the host stops in under 15 seconds.
+
+## Outbox backlog can't be counted
+
+**What fails:** SQL Server doesn't answer when `OutboxPendingMonitor` counts pending outbox messages and deliveries for `outbox_pending`.
+
+**What the system does:** the monitor logs a warning with the exception type and SQL error number, and the gauge reports nothing until the next count works, rather than the last number. It counts at startup and then every 15 seconds per instance (`Telemetry:OutboxPendingInterval`), with one query that scans the two filtered pending indexes. Every instance reports the same global count, so a dashboard or an alert has to aggregate instances with max, not sum.
+
+**Tests:** `OutboxPendingTests.Outbox_pending_reports_nothing_after_a_failed_count`, `Outbox_pending_is_counted_at_startup_without_waiting_for_an_interval`.
