@@ -10,6 +10,7 @@ using PayLedger.Web.Api;
 using PayLedger.Web.Components.Pages;
 using PayLedger.Web.Telemetry;
 using PayLedger.Web.Tests.Support;
+using PayLedger.Web.Transfers;
 
 namespace PayLedger.Web.Tests.Components;
 
@@ -126,6 +127,24 @@ public class NewTransferTests : DashboardContext
         form.WaitForAssertion(() => Assert.Equal(2, Transfers.Count));
 
         Assert.NotEqual(Transfers[0].IdempotencyKey, Transfers[1].IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task Answer_that_arrives_while_the_circuit_is_down_keeps_the_key_for_the_same_values()
+    {
+        _transferAnswers.Enqueue(() => Task.FromResult(Created()));
+        _transferAnswers.Enqueue(() => Task.FromResult(Created(replayed: true)));
+        var form = RenderForm();
+
+        Fill(form, Destination.ToString(), "25.00");
+        await Services.GetRequiredService<CircuitConnection>().OnConnectionDownAsync(null!, Xunit.TestContext.Current.CancellationToken);
+        Button(form, "Send").Click();
+        form.WaitForAssertion(() => Assert.Contains("Transfer sent.", form.Markup));
+        await Services.GetRequiredService<CircuitConnection>().OnConnectionUpAsync(null!, Xunit.TestContext.Current.CancellationToken);
+        Button(form, "Send").Click();
+
+        form.WaitForAssertion(() => Assert.Contains("Already sent.", form.Markup));
+        Assert.Equal(Transfers[0].IdempotencyKey, Transfers[1].IdempotencyKey);
     }
 
     [Fact]
