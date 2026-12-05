@@ -2,17 +2,21 @@ using Microsoft.EntityFrameworkCore;
 
 using PayLedger.Api.Concurrency;
 using PayLedger.Core.Deposits;
+using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Accounts;
+using PayLedger.Infrastructure.Deposits;
+using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Provider;
 
 namespace PayLedger.Api.Deposits;
 
 // Applies a verified provider event to its deposit. The processed event id, the deposit's new state, the ledger
-// entries and the balances commit in one transaction, so an event takes effect exactly once.
+// entries, the balances and the outbox event commit in one transaction, so an event takes effect exactly once.
 public sealed class DepositWebhookProcessor(
     PayLedgerDbContext db,
     SettlementAccounts settlements,
+    OutboxWriter outbox,
     OptimisticRetry retry,
     TimeProvider timeProvider,
     ILogger<DepositWebhookProcessor> logger)
@@ -94,11 +98,13 @@ public sealed class DepositWebhookProcessor(
                     .ToListAsync(cancellationToken);
                 db.LedgerTransactions.Add(deposit.Succeed(
                     accounts.Single(a => a.Id == deposit.AccountId), accounts.Single(a => a.Id == settlementId), timeProvider));
+                outbox.Enqueue(WebhookEventTypes.DepositSucceeded, DepositDto.From(deposit));
                 return WebhookResult.Applied;
 
             case ProviderWebhookEvent.ChargeFailed:
                 deposit.AttachCharge(webhookEvent.ChargeId!);
                 deposit.Fail(string.IsNullOrWhiteSpace(webhookEvent.FailureReason) ? "charge_failed" : webhookEvent.FailureReason, timeProvider);
+                outbox.Enqueue(WebhookEventTypes.DepositFailed, DepositDto.From(deposit));
                 return WebhookResult.Applied;
 
             default:

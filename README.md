@@ -1,6 +1,6 @@
 # PayLedger
 
-PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, card deposits through a fake external processor with signed webhooks, paged transaction history and an Admin reconciliation check. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. Deposits use the deposit id as the processor's idempotency key, so a retry or a timeout can't charge a card twice. It's built in steps; the Roadmap below lists what's done and what comes next.
+PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and SQL Server. It keeps a double-entry ledger with demo JWT auth, an accounts API, transfers between accounts that share a currency, card deposits through a fake external processor with signed webhooks, paged transaction history, an Admin reconciliation check, and signed outbound webhooks sent through a transactional outbox. Each transfer runs in one database transaction, uses optimistic concurrency with a bounded retry, and takes an `Idempotency-Key` so a retried request doesn't move money twice. Deposits use the deposit id as the processor's idempotency key, so a retry or a timeout can't charge a card twice. It's built in steps; the Roadmap below lists what's done and what comes next.
 
 ## Features
 
@@ -29,6 +29,12 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Signed provider webhook `POST /api/v1/webhooks/provider`: HMAC-SHA256 over timestamp and body, a 5 minute tolerance, and each event applied exactly once.
 - A successful deposit posts a double-entry Deposit transaction that credits the account and debits a per-currency provider settlement account. History and reconciliation include it.
 - FakeProvider simulates the card processor: idempotent `POST /charges`, configurable latency, failure and decline rates, and signed webhooks that are retried on failure.
+- Transactional outbox: `transfer.completed`, `deposit.succeeded` and `deposit.failed` events are written in the same database transaction as the money change.
+- Outbox dispatcher: a background service expands each event into one delivery per active subscription and sends signed webhooks at least once, with exponential backoff and jitter, then dead-letters after 10 attempts.
+- Safe to scale out: dispatchers claim work with `UPDLOCK, READPAST` and a lease, so two API instances don't send the same delivery.
+- Webhook subscriptions (Admin): `POST /api/v1/webhook-subscriptions` returns a generated signing secret once, and `DELETE` deactivates a subscription and cancels its pending deliveries.
+- Subscriber URLs must be https on a public host, and the client refuses private and internal addresses again when it connects.
+- FakeProvider's `/subscriber` checks the signature of each delivery and lists the last 50, to see webhooks by hand in compose.
 
 ## Roadmap
 
@@ -38,7 +44,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 3, transfers: double-entry transfers, optimistic concurrency, idempotency keys and rate limiting.
 - [x] Step 4, history and reconciliation: paged transaction history and an Admin check that balances match entries.
 - [x] Step 5, deposits: a fake card processor, a resilient HTTP client and signed inbound webhooks.
-- [ ] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
+- [x] Step 6, outbox: outbound webhooks written in the same transaction and sent by a background dispatcher with retries.
 - [ ] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
 - [ ] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
 - [ ] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
@@ -52,7 +58,7 @@ Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmor
 Prerequisites: .NET 10 SDK and Docker.
 
 ```bash
-cp .env.example .env        # then set MSSQL_SA_PASSWORD, JWT_SIGNING_KEY, DEMO_USER_PASSWORD and PROVIDER_WEBHOOK_SECRET
+cp .env.example .env        # then set MSSQL_SA_PASSWORD, JWT_SIGNING_KEY, DEMO_USER_PASSWORD, PROVIDER_WEBHOOK_SECRET and WEBHOOK_SUBSCRIBER_SECRET
 docker compose up -d --build
 curl http://localhost:8080/health/ready
 ```
@@ -119,6 +125,30 @@ curl -s http://localhost:8080/api/v1/reconciliation -H "Authorization: Bearer $A
 ```
 
 Amounts are `long` minor units, so `"balance": 100000` in EUR is 1,000.00.
+
+## Outbound webhooks
+
+Every active subscription gets `transfer.completed`, `deposit.succeeded` and `deposit.failed` as a JSON `POST` of `{"id", "type", "createdAt", "data"}`, with these headers:
+
+- `Webhook-Id`: the event id. It's the same on every retry, and delivery is at least once, so dedupe on it.
+- `Webhook-Attempt`: 1 for the first try.
+- `Webhook-Timestamp` and `Webhook-Signature: v1=<hex>`: HMAC-SHA256 of `"{timestamp}.{raw body}"` with the subscription's secret, the same scheme as the provider webhooks in ADR 0007. Reject timestamps more than 5 minutes off.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/webhook-subscriptions \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"url":"https://hooks.example.com/payledger"}'
+```
+
+The response holds the signing secret, and it's the only time you see it. URLs must be https on a public host.
+
+In compose the API seeds a subscription for FakeProvider's `/subscriber`, signed with `WEBHOOK_SUBSCRIBER_SECRET`. After a transfer or a deposit, this lists what it received, newest first, with the event id, attempt and whether the signature was valid:
+
+```bash
+curl -s http://localhost:8081/subscriber
+```
+
+Set `FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE=1` in `.env` to watch the retries and the dead letter. Outside Docker, `appsettings.Development.json` allows http to `localhost` only.
 
 ## Migrations
 

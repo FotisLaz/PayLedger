@@ -128,3 +128,57 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What the system does:** the same bounded retry as transfers, 5 attempts with jitter. A webhook that still conflicts returns 503 and the provider delivers it again. Each deposit is credited once, and the settlement balance moves by exactly minus the total.
 
 **Test:** `ProviderWebhookTests.Parallel_webhooks_for_different_deposits_each_credit_once_and_move_settlement_by_the_total`.
+
+## Process crashes after the commit
+
+**What fails:** the API process stops after a transfer or deposit commits but before its webhook goes out, or while a delivery is being sent.
+
+**What the system does:**
+- The event is a row in `OutboxMessages`, committed in the same transaction as the money change, so it can't be lost. The next dispatcher run, in this instance after a restart or in another one, expands and sends it. If the money change rolls back, there is no event.
+- Expanding a message into deliveries is one transaction. A crash halfway rolls it back, the message is claimed again, and the unique key on message and subscription keeps it to one delivery per subscriber.
+- A crash after a delivery was claimed leaves it under a 60 second lease. When the lease runs out, the next run claims it again and sends it as the next attempt. If the first send did reach the subscriber, it gets the event twice with the same `Webhook-Id`.
+
+**Tests:** `OutboxDispatcherTests.Message_is_not_lost_when_the_process_stops_after_the_commit_before_sending`, `Delivery_claimed_by_a_dispatcher_that_died_is_sent_after_the_lease_expires`, `OutboxWriteTests.Transfer_rolled_back_by_a_database_failure_writes_no_outbox_message`.
+
+## Subscriber is down
+
+**What fails:** a subscriber doesn't answer within 10 seconds, refuses the connection, or answers anything other than 2xx.
+
+**What the system does:** the attempt counts as failed and the delivery is scheduled again after 10, 20, 40 seconds and so on, up to 1 hour, each scaled to 50 to 100% by jitter. Every retry sends the same body and `Webhook-Id` with a fresh timestamp and signature. Each subscriber has its own delivery row, so the others get the same event straight away. The HTTP client doesn't retry on its own and has no circuit breaker.
+
+**Tests:** `OutboxDispatcherTests.Failed_delivery_is_retried_with_exponential_backoff_and_the_same_event_id`, `Slow_subscriber_times_out_and_counts_as_a_failed_attempt`, `Failing_subscriber_does_not_hold_up_another_subscriber`.
+
+## Subscriber keeps failing
+
+**What fails:** a subscriber fails all 10 attempts, which with the default backoff takes between about 43 and 85 minutes.
+
+**What the system does:** the delivery becomes DeadLettered, keeps its last error, and is logged as an error with the delivery, event and subscription ids. Nothing sends it again, and there is no replay endpoint yet. An Admin can deactivate the subscription with `DELETE /api/v1/webhook-subscriptions/{id}`, which cancels its pending deliveries that no dispatcher holds. A delivery that is being sent at that moment may already have reached the subscriber, so it records its real outcome: Delivered if the attempt succeeds, and if it fails, the next claim sees the inactive subscription and cancels it without sending. A delivery created in the same moment as the DELETE is cancelled the same way.
+
+**Tests:** `OutboxDispatcherTests.Delivery_that_keeps_failing_is_dead_lettered_after_the_maximum_attempts`, `Delivery_for_a_deactivated_subscription_is_cancelled_without_sending`, `WebhookSubscriptionsApiTests.Deleting_a_subscription_cancels_its_pending_deliveries`, `Deleting_a_subscription_while_a_delivery_is_in_flight_records_its_real_outcome`.
+
+## Two instances dispatch at once
+
+**What fails:** nothing is broken, but Container Apps can run several API instances, each with its own dispatcher.
+
+**What the system does:** both stages claim rows with `UPDLOCK, READPAST`, so each instance skips rows another one is claiming, and a claim pushes `NextAttemptAt` out by the lease, so the claimed rows aren't due for anyone else. Each event is expanded once and each delivery sent once, unless a lease runs out mid-send as above. A dispatcher that finds its claim taken over drops its result and logs a warning.
+
+**Test:** `OutboxDispatcherTests.Two_dispatchers_running_at_once_expand_and_send_each_event_once`.
+
+## Database is down during dispatch
+
+**What fails:** SQL Server stops answering while the dispatcher claims, expands or saves a result.
+
+**What the system does:** the run is logged as an error and the next tick, 1 second later, tries again. The API keeps running. An expansion rolls back as a whole. A delivery whose result couldn't be saved stays claimed until its lease runs out and is then sent again.
+
+**Test:** `OutboxDispatcherTests.Dispatcher_survives_a_database_failure_and_delivers_on_the_next_run`.
+
+## Subscriber URL points inside our network
+
+**What fails:** a subscription URL, or the address its host name resolves to, is this machine, a private network or the cloud metadata endpoint.
+
+**What the system does:**
+- Creating a subscription doesn't resolve DNS. It returns 400 for a URL that isn't absolute http or https, has userinfo or a fragment, or is longer than 2048 characters. Unless the host is allowlisted, it also rejects http, `localhost` and names ending in `.localhost`, `.local` or `.internal`, single-label hosts such as `sql`, and IP literals in loopback, private, link-local, CGNAT, unique-local, multicast or unspecified ranges (IPv4-mapped IPv6 literals are checked as IPv4).
+- A public-looking DNS name that resolves inside the network passes creation and is only caught when sending. The client resolves the host once, refuses the connection if any address falls in those ranges, and connects to the exact address it checked. It doesn't follow redirects or use a proxy. A blocked attempt fails like any other.
+- Hosts in `Webhooks:InsecureHostAllowlist` skip both checks and may use http. It's empty by default. `appsettings.Development.json` sets `localhost`, and compose sets `fakeprovider`.
+
+**Tests:** `OutboxDispatcherTests.Delivery_to_a_private_address_is_blocked_at_connect_time`, `WebhookSubscriptionsApiTests.Subscription_url_with_a_private_or_internal_host_is_rejected`, `SubscriberUrlPolicyTests`, `BlockedAddressesTests`.

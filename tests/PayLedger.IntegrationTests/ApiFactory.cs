@@ -52,6 +52,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Tests run reconciliation themselves through ReconciliationJob.RunOnceAsync.
         builder.UseSetting("Reconciliation:Enabled", "false");
 
+        // Tests run the dispatcher themselves through OutboxDispatcher.RunOnceAsync and move TestClock past each
+        // backoff instead of waiting. Test subscribers are WireMock servers on localhost, so only localhost is
+        // allowlisted; 127.0.0.1 stays blocked, which the private address tests rely on.
+        builder.UseSetting("Outbox:Enabled", "false");
+        builder.UseSetting("Outbox:MaxAttempts", "3");
+        builder.UseSetting("Outbox:RetryBaseDelay", "00:00:10");
+        builder.UseSetting("Outbox:RetryMaxDelay", "00:05:00");
+        builder.UseSetting("Outbox:ClaimLease", "00:01:00");
+        builder.UseSetting("Outbox:DeliveryTimeout", "00:00:01");
+        builder.UseSetting("Webhooks:InsecureHostAllowlist:0", "localhost");
+
         // Short delays keep the provider tests fast. ProviderResilienceTests tighten the timeouts per host.
         builder.UseSetting("Provider:BaseUrl", Provider.Url);
         builder.UseSetting("Provider:WebhookSecret", WebhookSecret);
@@ -79,6 +90,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 public sealed class ApiCollection : ICollectionFixture<ApiFactory>
 {
     public const string Name = "Api";
+}
+
+// The dispatcher works on every pending message in its database, so outbox tests get a database of their own.
+[CollectionDefinition(Name)]
+public sealed class OutboxCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "Outbox";
 }
 
 // Reconciliation reports global counts, so these tests never run alongside another collection.
