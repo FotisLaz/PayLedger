@@ -43,10 +43,21 @@ public static class TelemetryServiceCollectionExtensions
                 // work shows up in traces only under a span started for it on purpose.
                 .AddSqlClientInstrumentation(options => options.Filter = _ => Activity.Current is not null))
             .WithMetrics(metrics => metrics
+                .AddMeter(PayLedgerMetrics.MeterName)
                 .AddMeter(EntityFrameworkCoreMeter)
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddSqlClientInstrumentation());
+
+        builder.Services.AddOptions<TelemetryOptions>()
+            .BindConfiguration(TelemetryOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddSingleton<PayLedgerMetrics>();
+
+        // Registered once as a singleton so tests can resolve the monitor and call RefreshAsync directly.
+        builder.Services.AddSingleton<OutboxPendingMonitor>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxPendingMonitor>());
 
         // Without an endpoint nothing is exported, so tests and a plain dotnet run send telemetry nowhere.
         if (!string.IsNullOrWhiteSpace(builder.Configuration[OtlpEndpointKey]))
