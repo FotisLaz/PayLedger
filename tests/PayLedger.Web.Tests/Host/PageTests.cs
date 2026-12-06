@@ -1,9 +1,12 @@
 using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PayLedger.Web.Tests.Host;
 
 // Prerendered pages: what a browser receives before the circuit starts.
-public class PageTests
+public partial class PageTests
 {
     [Fact]
     public async Task Accounts_page_lists_the_accounts_and_the_token_is_in_no_html_or_log_line()
@@ -117,4 +120,75 @@ public class PageTests
         Assert.Contains("Not Found", html);
         Assert.Contains("Trace id: <code>0af7651916cd43dd8448eb211c80319c</code>", html);
     }
+
+    [Fact]
+    public async Task History_page_sends_only_the_name_and_role_claims_to_WebAssembly()
+    {
+        await using var web = new WebFactory();
+        web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.StubAccount(ApiStubs.AliceEur);
+        web.Api.StubHistory(ApiStubs.AliceEur);
+        var browser = web.CreateBrowser();
+        await browser.LogInAsync();
+
+        var html = await browser.GetStringAsync($"/accounts/{ApiStubs.AliceEur}", TestContext.Current.CancellationToken);
+
+        var claims = WebAssemblyState(html).Values
+            .Select(value => JsonDocument.Parse(value).RootElement)
+            .Where(state => state.ValueKind == JsonValueKind.Object && state.TryGetProperty("claims", out _))
+            .SelectMany(state => state.GetProperty("claims").EnumerateArray())
+            .Select(claim => $"{claim.GetProperty("type").GetString()}={claim.GetProperty("value").GetString()}")
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(["name=alice", "role=Customer"], claims);
+    }
+
+    [Fact]
+    public async Task History_page_carries_the_first_page_to_WebAssembly()
+    {
+        await using var web = new WebFactory();
+        web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.StubAccount(ApiStubs.AliceEur);
+        web.Api.StubHistory(ApiStubs.AliceEur);
+        var browser = web.CreateBrowser();
+        await browser.LogInAsync();
+
+        var html = await browser.GetStringAsync($"/accounts/{ApiStubs.AliceEur}", TestContext.Current.CancellationToken);
+
+        var state = string.Join('\n', WebAssemblyState(html).Values);
+        Assert.Contains("\"name\":\"Alice EUR\"", state, StringComparison.Ordinal);
+        Assert.Contains("\"amount\":-2500", state, StringComparison.Ordinal);
+        Assert.Contains("\"nextCursor\":\"page-2\"", state, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task History_page_html_and_its_WebAssembly_state_have_no_token()
+    {
+        await using var web = new WebFactory();
+        var token = web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.StubAccount(ApiStubs.AliceEur);
+        web.Api.StubHistory(ApiStubs.AliceEur);
+        var browser = web.CreateBrowser();
+        await browser.LogInAsync();
+
+        var html = await browser.GetStringAsync($"/accounts/{ApiStubs.AliceEur}", TestContext.Current.CancellationToken);
+
+        Assert.Contains("Alice EUR", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, html, StringComparison.Ordinal);
+        Assert.All(WebAssemblyState(html).Values, value => Assert.DoesNotContain(token, value, StringComparison.Ordinal));
+        Assert.Equal($"Bearer {token}", web.Api.CallsTo(ApiStubs.HistoryPath(ApiStubs.AliceEur)).Single().RequestMessage!.Headers!["Authorization"].Single());
+    }
+
+    // The state the server hands to WebAssembly: a base64 JSON object whose values are base64 JSON, one per key.
+    private static Dictionary<string, string> WebAssemblyState(string html)
+    {
+        var match = WebAssemblyStateComment().Match(html);
+        Assert.True(match.Success, "The page carries no WebAssembly component state.");
+        using var outer = JsonDocument.Parse(Convert.FromBase64String(match.Groups[1].Value));
+        return outer.RootElement.EnumerateObject().ToDictionary(
+            entry => entry.Name,
+            entry => Encoding.UTF8.GetString(Convert.FromBase64String(entry.Value.GetString()!)));
+    }
+
+    [GeneratedRegex("<!--Blazor-WebAssembly-Component-State:([A-Za-z0-9+/=]+)-->")]
+    private static partial Regex WebAssemblyStateComment();
 }
