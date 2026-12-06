@@ -14,7 +14,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddWebTelemetry();
 
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents()
+    .AddInteractiveWebAssemblyComponents()
+    .AddAuthenticationStateSerialization();
 builder.Services.AddMudServices();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDashboardAuth();
@@ -46,6 +48,8 @@ app.MapHealthChecks("/health/live");
 app.MapLogout();
 app.MapBff();
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .AddInteractiveWebAssemblyRenderMode()
+    .AddAdditionalAssemblies(typeof(PayLedger.Web.Client._Imports).Assembly);
 
 await app.RunAsync();
