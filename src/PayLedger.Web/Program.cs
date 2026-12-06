@@ -34,10 +34,9 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+// Top level, not in a branch: re-executing needs the app's routing, which a UseWhen branch doesn't have.
+app.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true);
 app.UseWhen(BffEndpoints.IsBffRequest, bff => bff.UseBffResponses());
-app.UseWhen(
-    context => !BffEndpoints.IsBffRequest(context),
-    pages => pages.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true));
 
 app.UseAuthentication();
 app.UseAuthorization();

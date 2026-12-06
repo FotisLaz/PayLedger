@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
 
 using PayLedger.Web.Client.Api;
 using PayLedger.Web.Client.History;
@@ -21,11 +22,18 @@ public static class BffEndpoints
 
     // Every /bff answer is JSON and never cached. An error without a body gets a ProblemDetails instead of the HTML
     // status page, and an anonymous call gets 401 instead of a redirect (see AddDashboardAuth): fetch would follow
-    // the redirect and hand the page the login form.
+    // the redirect and hand the page the login form. Runs inside UseWhen, after the pages' status pages.
     public static IApplicationBuilder UseBffResponses(this IApplicationBuilder app)
     {
         app.Use((context, next) =>
         {
+            // The pages' re-executing status pages stay outside this branch, because a branch has no routing to
+            // re-execute into (postmortem 2026-12-06). Here they're switched off for /bff.
+            if (context.Features.Get<IStatusCodePagesFeature>() is { } pages)
+            {
+                pages.Enabled = false;
+            }
+
             // On starting, so it also wins over the no-cache that signing out sets.
             context.Response.OnStarting(() =>
             {
