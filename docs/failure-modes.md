@@ -253,9 +253,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What fails:** the API refuses connections, times out or answers 5xx while the account page runs in WebAssembly.
 
 **What the system does:**
-- The BFF calls the API through the same typed client as the Server pages, so the same resilience handler applies: 5 seconds per attempt, 15 in total, 2 retries with jitter, and the shared circuit breaker.
+- The BFF calls the API through the same typed client as the Server pages, so the same resilience handler applies: 5 seconds per attempt and 15 in total, up to 2 retries of transient failures with exponential backoff from 200 ms and jitter, and the circuit breaker shared by all users, which opens for 15 seconds when at least half of 10 or more calls in 30 seconds fail.
 - With no usable answer, the BFF answers 502 with "The PayLedger API isn't answering." and the BFF request's trace id. The page shows that title and trace id, and no exception text reaches the browser.
-- An API answer with a ProblemDetails, such as 404 for someone else's account or 429, passes through with the API's status, title and traceId.
+- An API answer with a ProblemDetails, such as 404 for someone else's account, passes through with the API's status, title and traceId.
 - If the Web app itself doesn't answer, the page says "The dashboard server isn't answering." without a trace id, because nothing in the browser records traces.
 - A failed Next or Previous keeps the page that was already shown and adds the error above it.
 
