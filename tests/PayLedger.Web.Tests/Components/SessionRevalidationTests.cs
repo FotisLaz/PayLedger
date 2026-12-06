@@ -6,6 +6,7 @@ using Bunit.TestDoubles;
 using Microsoft.Extensions.DependencyInjection;
 
 using PayLedger.Web.Api;
+using PayLedger.Web.Client.Api;
 using PayLedger.Web.Components.Pages;
 using PayLedger.Web.Tests.Support;
 

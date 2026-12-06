@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 
 using PayLedger.Web.Auth;
+using PayLedger.Web.Client.Api;
 
 namespace PayLedger.Web.Api;
 

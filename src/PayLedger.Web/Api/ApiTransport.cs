@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using PayLedger.Web.Client.Api;
+
 using Polly.CircuitBreaker;
 using Polly.Timeout;
 

@@ -1,4 +1,4 @@
-using PayLedger.Web.Auth;
+using PayLedger.Web.Client.Auth;
 
 namespace PayLedger.Web.Tests.Auth;
 

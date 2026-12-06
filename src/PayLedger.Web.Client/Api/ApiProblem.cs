@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace PayLedger.Web.Api;
+namespace PayLedger.Web.Client.Api;
 
 // What the dashboard shows for a failed call: the API's ProblemDetails title, detail, field errors and traceId.
 // Exceptions and stack traces never end up here.

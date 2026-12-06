@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Components;
 
-using PayLedger.Web.Api;
-using PayLedger.Web.Auth;
+using PayLedger.Web.Client.Api;
+using PayLedger.Web.Client.Auth;
 
-namespace PayLedger.Web.Components.Shared;
+namespace PayLedger.Web.Client.Components.Shared;
 
 public abstract class ApiPageBase : ComponentBase, IDisposable
 {
@@ -15,7 +15,7 @@ public abstract class ApiPageBase : ComponentBase, IDisposable
     protected bool IsClosed => _closed.IsCancellationRequested;
 
     [Inject]
-    private SessionExpiry Expiry { get; set; } = default!;
+    private ISessionExpiry Expiry { get; set; } = default!;
 
     // True when the API said the token is no longer valid. The page is then on its way to the login page.
     protected async Task<bool> SessionEndedAsync<T>(ApiResult<T> result)

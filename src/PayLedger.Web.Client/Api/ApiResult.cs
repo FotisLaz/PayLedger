@@ -1,4 +1,4 @@
-namespace PayLedger.Web.Api;
+namespace PayLedger.Web.Client.Api;
 
 // Either a value or a problem. StatusCode is null when no usable response came back.
 public sealed record ApiResult<T>(T? Value, ApiProblem? Problem, int? StatusCode, bool Replayed, TimeSpan? RetryAfter)

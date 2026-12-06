@@ -3,6 +3,7 @@ using System.Net;
 using Bunit;
 
 using PayLedger.Web.Api;
+using PayLedger.Web.Client.Api;
 using PayLedger.Web.Components.Pages;
 using PayLedger.Web.Tests.Support;
 

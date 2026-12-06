@@ -1,4 +1,4 @@
-using PayLedger.Web.Api;
+using PayLedger.Web.Client.Api;
 
 namespace PayLedger.Web.Tests.Api;
 

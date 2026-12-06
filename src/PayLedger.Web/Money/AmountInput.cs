@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
+using PayLedger.Web.Client.Money;
+
 namespace PayLedger.Web.Money;
 
 // Turns what the user typed into minor units with integer arithmetic only. The input must have exactly as many
