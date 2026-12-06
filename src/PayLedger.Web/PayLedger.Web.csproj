@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- The SDK only restores the package that holds _framework/blazor.web.js when restore sees .razor files. The
+         Dockerfile restores from this file alone, before the sources are copied, so say it explicitly. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <ItemGroup>
