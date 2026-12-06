@@ -79,7 +79,7 @@ curl http://localhost:8080/health/ready
 
 API docs (Development): http://localhost:8080/scalar/v1
 
-Dashboard: http://localhost:8082. Sign in as `alice`, `bob` or `admin` with `DEMO_USER_PASSWORD`. Use `localhost`, which is what was tested: the session cookie is Secure, and plain http was only checked on localhost. To send money to Bob, sign in as `bob` in a private window and copy his account id from My accounts, then paste it as "To account id". The dashboard has no secrets of its own. To run it outside Docker against the compose API: `dotnet run --project src/PayLedger.Web`.
+Dashboard: http://localhost:8082. Sign in as `alice`, `bob` or `admin` with `DEMO_USER_PASSWORD`. The session cookie is Secure; plain http was tested on `localhost` and `127.0.0.1` in a Chromium browser. To send money to Bob, sign in as `bob` in a private window and copy his account id from My accounts, then paste it as "To account id". The dashboard has no secrets of its own. To run it outside Docker against the compose API: `dotnet run --project src/PayLedger.Web`.
 
 To run the API outside Docker against the compose SQL Server:
 
