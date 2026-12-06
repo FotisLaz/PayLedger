@@ -256,10 +256,10 @@ What the system does when a dependency or a client misbehaves, and the test that
 - The BFF calls the API through the same typed client as the Server pages, so the same resilience handler applies: 5 seconds per attempt and 15 in total, up to 2 retries of transient failures with exponential backoff from 200 ms and jitter, and the circuit breaker shared by all users, which opens for 15 seconds when at least half of 10 or more calls in 30 seconds fail.
 - With no usable answer, the BFF answers 502 with "The PayLedger API isn't answering." and the BFF request's trace id. The page shows that title and trace id, and no exception text reaches the browser.
 - An API answer with a ProblemDetails, such as 404 for someone else's account, passes through with the API's status, title and traceId.
-- If the Web app itself doesn't answer, the page says "The dashboard server isn't answering." without a trace id, because nothing in the browser records traces.
+- If the Web app itself doesn't answer within 20 seconds, the page says "The dashboard server isn't answering." without a trace id, because nothing in the browser records traces. The 20 seconds is the WebAssembly HttpClient's timeout. It stays above the BFF's 15 second total to the API, so a slow API still comes back as the BFF's 502.
 - A failed Next or Previous keeps the page that was already shown and adds the error above it.
 
-**Tests:** `BffTests.Api_down_returns_502_problem_with_a_trace_id`, `Another_users_account_returns_404_as_the_api_says`, `BffHistoryClientTests.Problem_keeps_the_title_and_trace_id`, `No_answer_says_the_dashboard_server_is_not_answering`, `AccountHistoryTests.Failed_next_keeps_the_page_and_shows_the_problem`, `Dashboard_server_down_says_so`.
+**Tests:** `BffTests.Api_down_returns_502_problem_with_a_trace_id`, `Another_users_account_returns_404_as_the_api_says`, `BffHistoryClientTests.Problem_keeps_the_title_and_trace_id`, `No_answer_says_the_dashboard_server_is_not_answering`, `Hanging_dashboard_server_times_out_as_not_answering`, `AccountHistoryTests.Failed_next_keeps_the_page_and_shows_the_problem`, `Dashboard_server_down_says_so`.
 
 ## Dashboard: WebAssembly assets fail to load
 
