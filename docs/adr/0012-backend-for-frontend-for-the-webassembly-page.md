@@ -18,7 +18,7 @@ The BFF has no antiforgery token or custom header. Both endpoints are GET reads,
 
 ## Consequences
 
-- WebAssembly costs a download. On the first WebAssembly visit the browser fetches 52 files, 2,283 KB as served (51 files brotli, 1 gzip), plus one ICU file picked by the browser's language: 141 KB for English, 243 KB at most. Measured with curl against the compose image.
+- WebAssembly costs a download. On the first WebAssembly visit the browser fetches 52 files, 2,283 KB as served (51 files brotli, 1 gzip), plus one ICU file picked by the browser's language: 141 KB for English, 243 KB at most. Measured with curl against the compose image. After that the browser keeps it: on a second full load in Brave every `_framework` file came from memory or disk cache, with 0.0 kB transferred. The browser asks for them by fingerprinted names, which are served with `Cache-Control: max-age=31536000, immutable`.
 - Every call in WebAssembly takes an extra hop through the Web app. Over 200 calls each after 20 warm-up calls, a history page took p50 5.4 ms and p95 6.2 ms through the BFF, against p50 4.3 ms and p95 5.1 ms from the API directly. That was all on localhost, so it hides network cost. With the Web app and the API in different places, the hop would cost more.
 - A page in WebAssembly doesn't recheck its session every minute like a Server page does. It finds out on its next call.
 - The BFF uses the in-memory session store, so ADR 0011's limit of one replica still applies.
