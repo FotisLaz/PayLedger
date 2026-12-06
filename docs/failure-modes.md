@@ -223,7 +223,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What the system does:** the dashboard session ends at the token's expiry, because there's no refresh token. The next page load, or the next API call that gets a 401, removes the session and redirects to `/login?expired=true`, which says "Your session has expired. Sign in again." An open interactive page checks its session every minute and redirects the same way, even if the user doesn't click. Signing out removes the session on the server, so a copied cookie stops working at once.
 
-**Tests:** `SessionTests.Session_past_the_token_expiry_sends_the_user_to_login_with_a_message`, `Api_401_sends_the_user_to_login_with_a_message_and_ends_the_session`, `Signing_out_makes_a_copied_cookie_useless`, `NewTransferTests.Unauthorized_answer_sends_the_user_to_login`, `AccountHistoryTests.Unauthorized_history_sends_the_user_to_login`, `SessionRevalidationTests.Open_page_whose_session_turns_anonymous_reloads_into_the_login_page`. That last one raises the anonymous state directly, the way the revalidating provider does after its one-minute check; the timer itself is framework code and isn't tested.
+**Tests:** `SessionTests.Session_past_the_token_expiry_sends_the_user_to_login_with_a_message`, `Api_401_sends_the_user_to_login_with_a_message_and_ends_the_session`, `Signing_out_makes_a_copied_cookie_useless`, `NewTransferTests.Unauthorized_answer_sends_the_user_to_login`, `AccountHistoryTests.Unauthorized_history_ends_the_session`, `SessionRevalidationTests.Open_page_whose_session_turns_anonymous_reloads_into_the_login_page`. That last one raises the anonymous state directly, the way the revalidating provider does after its one-minute check; the timer itself is framework code and isn't tested.
 
 ## Dashboard: circuit lost during a transfer
 
@@ -235,6 +235,41 @@ What the system does when a dependency or a client misbehaves, and the test that
 - A short disconnect that reconnects to the same circuit keeps the page, its values and its key.
 
 **Tests:** `TransferKeyStoreTests.Same_values_reuse_the_key_while_the_outcome_is_unknown`, `Same_values_after_a_definite_answer_was_seen_get_a_new_key`, `Key_expires_an_hour_after_it_was_made`, `NewTransferTests.Answer_that_arrives_while_the_circuit_is_down_keeps_the_key_for_the_same_values`, `Replayed_transfer_says_no_money_moved_again`. The disconnect is simulated through the circuit handler in bUnit; a real dropped WebSocket isn't automated.
+
+## Dashboard: the BFF answers 401 in the WebAssembly page
+
+**What fails:** the account page runs in WebAssembly and its session is gone. The token expired, the user signed out in another tab, the Web app restarted (sessions live in its memory), or the API answers 401 to the BFF.
+
+**What the system does:**
+- Every `/bff` call without a valid session gets a 401 ProblemDetails, never a 302. `fetch` follows redirects, so a 302 would hand the page the login form instead of JSON.
+- When the API answers 401, the BFF signs the session out first. The session leaves the store and the cookie is cleared, so the next call, or any page load, is anonymous.
+- The page does a full reload to `/login?expired=true&returnUrl=<this page>`. It can't navigate inside WebAssembly, because the login page is static SSR on the server. The return URL is always a path on this site, and the login page sends anything else to `/`.
+- Unlike a Server page, a page in WebAssembly doesn't check its session every minute. It finds out on its next call, when the user presses Next or Previous.
+
+**Tests:** `BffTests.Anonymous_call_returns_401_problem_not_a_redirect`, `Call_after_the_session_expired_returns_401`, `Api_401_ends_the_session_and_returns_401`, `BffHistoryClientTests.Unauthorized_answer_is_flagged`, `AccountHistoryTests.Unauthorized_on_the_next_page_ends_the_session`, `BrowserSessionExpiryTests.Reloads_into_the_login_page_with_the_current_page_as_return_url`, `LoginPageTests.Return_url_is_always_a_path_on_this_site`, `LoginTests.Login_with_an_off_site_return_url_lands_on_the_home_page`.
+
+## Dashboard: API is down while the page runs in WebAssembly
+
+**What fails:** the API refuses connections, times out or answers 5xx while the account page runs in WebAssembly.
+
+**What the system does:**
+- The BFF calls the API through the same typed client as the Server pages, so the same resilience handler applies: 5 seconds per attempt, 15 in total, 2 retries with jitter, and the shared circuit breaker.
+- With no usable answer, the BFF answers 502 with "The PayLedger API isn't answering." and the BFF request's trace id. The page shows that title and trace id, and no exception text reaches the browser.
+- An API answer with a ProblemDetails, such as 404 for someone else's account or 429, passes through with the API's status, title and traceId.
+- If the Web app itself doesn't answer, the page says "The dashboard server isn't answering." without a trace id, because nothing in the browser records traces.
+- A failed Next or Previous keeps the page that was already shown and adds the error above it.
+
+**Tests:** `BffTests.Api_down_returns_502_problem_with_a_trace_id`, `Another_users_account_returns_404_as_the_api_says`, `BffHistoryClientTests.Problem_keeps_the_title_and_trace_id`, `No_answer_says_the_dashboard_server_is_not_answering`, `AccountHistoryTests.Failed_next_keeps_the_page_and_shows_the_problem`, `Dashboard_server_down_says_so`.
+
+## Dashboard: WebAssembly assets fail to load
+
+**What fails:** the browser can't load the WebAssembly runtime or the account page's assembly. The image shipped without them, or a request for a `_framework` file fails.
+
+**What the system does:**
+- CI runs the published web image and fails unless the image has `_framework/dotnet.js`, `dotnet.native.<fingerprint>.wasm` and `PayLedger.Web.Client.<fingerprint>.wasm`, and the running container serves each one with 200 and `text/javascript` or `application/wasm`. Against main's image, which has no Client, the check exited 1 on all three. Against a copy of the new image without the Client assembly, it exited 1 on that file only.
+- What the page does in a browser when a download fails hasn't been observed yet. It's on the manual checklist for this step (DevTools request blocking on `_framework/*.wasm`), and this entry gets what that shows.
+
+**Tests:** `tools/smoke/check-web-assets.sh` with `WEB_IMAGE` in the CI image step.
 
 ## Known gap: dashboard logins share one rate limit
 
