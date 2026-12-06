@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 
+using PayLedger.Web.Client.Api;
+
 namespace PayLedger.Web.Api;
 
 // No resilience handler: a retry would only spend more of the API's login rate limit, which every dashboard user shares.

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using PayLedger.Web.Api;
 using PayLedger.Web.Auth;
+using PayLedger.Web.Client.Api;
 using PayLedger.Web.Tests.Auth;
 
 using WireMock.RequestBuilders;

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace PayLedger.Web.Components.Shared;
+namespace PayLedger.Web.Client.Components.Shared;
 
 public static class Display
 {

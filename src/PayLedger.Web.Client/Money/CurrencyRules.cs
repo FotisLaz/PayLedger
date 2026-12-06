@@ -1,4 +1,4 @@
-namespace PayLedger.Web.Money;
+namespace PayLedger.Web.Client.Money;
 
 // The currencies the dashboard can enter and format, with their number of decimals. The seeded accounts use these two.
 public static class CurrencyRules

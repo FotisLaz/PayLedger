@@ -1,4 +1,4 @@
-using PayLedger.Web.Money;
+using PayLedger.Web.Client.Money;
 
 namespace PayLedger.Web.Tests.Money;
 

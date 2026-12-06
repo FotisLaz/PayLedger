@@ -14,6 +14,7 @@ using MudBlazor.Services;
 
 using PayLedger.Web.Api;
 using PayLedger.Web.Auth;
+using PayLedger.Web.Client.Auth;
 using PayLedger.Web.Tests.Auth;
 using PayLedger.Web.Tests.Support;
 using PayLedger.Web.Transfers;
@@ -38,6 +39,7 @@ public abstract class DashboardContext : BunitContext, IAsyncLifetime
         Services.AddSingleton(Keys);
         Services.AddScoped<ApiSession>();
         Services.AddScoped<SessionExpiry>();
+        Services.AddScoped<ISessionExpiry>(sp => sp.GetRequiredService<SessionExpiry>());
         Services.AddScoped<CircuitConnection>();
         Services.AddScoped(sp => new PayLedgerApiClient(
             new HttpClient(Api) { BaseAddress = new Uri("https://api.test/") }, sp.GetRequiredService<ApiSession>()));

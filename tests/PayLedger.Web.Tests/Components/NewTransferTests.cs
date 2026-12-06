@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 using PayLedger.Web.Api;
+using PayLedger.Web.Client.Api;
 using PayLedger.Web.Components.Pages;
 using PayLedger.Web.Telemetry;
 using PayLedger.Web.Tests.Support;

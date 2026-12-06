@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace PayLedger.Web.Money;
+namespace PayLedger.Web.Client.Money;
 
 public static class AmountFormat
 {

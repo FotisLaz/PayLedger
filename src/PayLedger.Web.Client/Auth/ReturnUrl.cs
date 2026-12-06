@@ -1,4 +1,4 @@
-namespace PayLedger.Web.Auth;
+namespace PayLedger.Web.Client.Auth;
 
 public static class ReturnUrl
 {

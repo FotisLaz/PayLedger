@@ -1,6 +1,6 @@
 @implements IDisposable
 @inject AuthenticationStateProvider AuthenticationState
-@inject SessionExpiry Expiry
+@inject ISessionExpiry Expiry
 
 @* Each interactive page wraps its content in this, so MudBlazor's popovers live in the page's own interactive root. *@
 <MudPopoverProvider />

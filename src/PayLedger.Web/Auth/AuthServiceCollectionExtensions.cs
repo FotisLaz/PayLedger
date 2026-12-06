@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.WebUtilities;
 
+using PayLedger.Web.Client.Auth;
+
 namespace PayLedger.Web.Auth;
 
 public static class AuthServiceCollectionExtensions
@@ -27,7 +29,7 @@ public static class AuthServiceCollectionExtensions
                 options.Cookie.SameSite = SameSiteMode.Strict;
                 options.ExpireTimeSpan = SessionLifetime;
                 options.SlidingExpiration = false;
-                options.LoginPath = SessionExpiry.LoginPath;
+                options.LoginPath = LoginPage.Path;
                 options.AccessDeniedPath = "/access-denied";
                 options.ReturnUrlParameter = "returnUrl";
                 options.Events.OnRedirectToLogin = RedirectToLogin;
@@ -44,6 +46,7 @@ public static class AuthServiceCollectionExtensions
         services.AddScoped<AuthenticationStateProvider, SessionRevalidatingAuthenticationStateProvider>();
         services.AddScoped<ApiSession>();
         services.AddScoped<SessionExpiry>();
+        services.AddScoped<ISessionExpiry>(sp => sp.GetRequiredService<SessionExpiry>());
         return services;
     }
 
@@ -53,7 +56,7 @@ public static class AuthServiceCollectionExtensions
         endpoints.MapPost(LogoutPath, async (HttpContext context) =>
             {
                 await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return Results.LocalRedirect(SessionExpiry.LoginPath);
+                return Results.LocalRedirect(LoginPage.Path);
             })
             .WithMetadata(new RequireAntiforgeryTokenAttribute());
         return endpoints;

@@ -1,11 +1,11 @@
-using System.Diagnostics;
-
 using OpenTelemetry;
 using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+
+using PayLedger.Web.Client.Telemetry;
 
 namespace PayLedger.Web.Telemetry;
 
@@ -14,10 +14,9 @@ namespace PayLedger.Web.Telemetry;
 public static class WebTelemetry
 {
     public const string ServiceName = "payledger-web";
-    public const string SourceName = "PayLedger.Web";
+    // The user actions are started in PayLedger.Web.Client, which runs in WebAssembly too.
+    public const string SourceName = UserActions.SourceName;
     public const string OtlpEndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
-
-    public static readonly ActivitySource Source = new(SourceName);
 
     public static WebApplicationBuilder AddWebTelemetry(this WebApplicationBuilder builder)
     {
