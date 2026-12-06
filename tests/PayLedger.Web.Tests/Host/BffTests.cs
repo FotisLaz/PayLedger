@@ -1,5 +1,11 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
+
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace PayLedger.Web.Tests.Host;
 
@@ -191,6 +197,26 @@ public class BffTests
         }
     }
 
+    // Skipping the cookie's user would leave ApiSession anonymous: the API would answer 401 and the BFF would sign
+    // the user out. A host without the right provider must fail instead.
+    [Fact]
+    public async Task Bff_fails_without_signing_out_when_the_cookie_user_cannot_be_passed_on()
+    {
+        await using var web = new WebFactory();
+        web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.StubHistory(ApiStubs.AliceEur);
+        await using var misconfigured = web.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddScoped<AuthenticationStateProvider, AnonymousStateProvider>()));
+        var browser = misconfigured.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await browser.LogInAsync();
+
+        var response = await browser.GetAsync(HistoryPath, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"), "The BFF signed the session out.");
+        Assert.Empty(web.Api.CallsTo(ApiStubs.HistoryPath(ApiStubs.AliceEur)));
+    }
+
     // Every BFF error is a ProblemDetails with the trace id, and nothing from the BFF is cached.
     private static async Task<JsonElement> AssertProblemAsync(HttpResponseMessage response)
     {
@@ -200,5 +226,11 @@ public class BffTests
         Assert.Matches("^[0-9a-f]{32}$", body.RootElement.GetProperty("traceId").GetString());
         Assert.Equal((int)response.StatusCode, body.RootElement.GetProperty("status").GetInt32());
         return body.RootElement.Clone();
+    }
+
+    private sealed class AnonymousStateProvider : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            Task.FromResult(new AuthenticationState(new ClaimsPrincipal()));
     }
 }

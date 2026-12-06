@@ -62,15 +62,18 @@ public static class BffEndpoints
     }
 
     // ApiSession reads the user from AuthenticationStateProvider. Blazor sets that for its own requests; for a plain
-    // endpoint nothing does, so the cookie's user is passed on here.
+    // endpoint nothing does, so the cookie's user is passed on here. Skipping it would leave ApiSession anonymous:
+    // the API would answer 401 and the BFF would sign every user out. So a provider that can't take it is an error.
     private static ValueTask<object?> UseCookieUser(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         var context = invocation.HttpContext;
-        if (context.RequestServices.GetRequiredService<AuthenticationStateProvider>() is IHostEnvironmentAuthenticationStateProvider host)
+        if (context.RequestServices.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider host)
         {
-            host.SetAuthenticationState(Task.FromResult(new AuthenticationState(context.User)));
+            throw new InvalidOperationException(
+                $"The BFF needs an {nameof(AuthenticationStateProvider)} that implements {nameof(IHostEnvironmentAuthenticationStateProvider)}.");
         }
 
+        host.SetAuthenticationState(Task.FromResult(new AuthenticationState(context.User)));
         return next(invocation);
     }
 
