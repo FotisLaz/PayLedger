@@ -261,15 +261,16 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **Tests:** `BffTests.Api_down_returns_502_problem_with_a_trace_id`, `Another_users_account_returns_404_as_the_api_says`, `BffHistoryClientTests.Problem_keeps_the_title_and_trace_id`, `No_answer_says_the_dashboard_server_is_not_answering`, `Hanging_dashboard_server_times_out_as_not_answering`, `AccountHistoryTests.Failed_next_keeps_the_page_and_shows_the_problem`, `Dashboard_server_down_says_so`.
 
-## Dashboard: WebAssembly assets fail to load
+## Known gap: WebAssembly assets fail to load
 
 **What fails:** the browser can't load the WebAssembly runtime or the account page's assembly. The image shipped without them, or a request for a `_framework` file fails.
 
 **What the system does:**
 - CI runs the published web image and fails unless the image has `_framework/dotnet.js`, `dotnet.native.<fingerprint>.wasm` and `PayLedger.Web.Client.<fingerprint>.wasm`, and the running container serves each one with 200 and `text/javascript` or `application/wasm`. Against main's image, which has no Client, the check exited 1 on all three. Against a copy of the new image without the Client assembly, it exited 1 on that file only.
-- What the page does in a browser when a download fails hasn't been observed yet. It's on the manual checklist for this step (DevTools request blocking on `_framework/*.wasm`), and this entry gets what that shows.
+- In a browser, checked by hand in Brave on the compose stack. The runtime had loaded once before, so its resource hash was in localStorage. With DevTools blocking `*_framework/*.wasm`, a full load of the account page showed the prerendered first page and then the "Something went wrong on this page. Reload" bar. 48 `.wasm` requests were blocked, and the console had 63 `TypeError: Failed to fetch` errors from `dotnet.js`. Next did nothing.
+- The gap: no `/_blazor` WebSocket opened, so the page didn't fall back to Server. It stayed a prerendered page that can't page through history.
 
-**Tests:** `tools/smoke/check-web-assets.sh` with `WEB_IMAGE` in the CI image step.
+**Tests:** `tools/smoke/check-web-assets.sh` with `WEB_IMAGE` in the CI image step. The browser behaviour above is a manual check.
 
 ## Known gap: dashboard logins share one rate limit
 
