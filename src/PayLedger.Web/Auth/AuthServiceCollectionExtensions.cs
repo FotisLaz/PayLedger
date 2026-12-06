@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.WebUtilities;
 
+using PayLedger.Web.Bff;
 using PayLedger.Web.Client.Auth;
 
 namespace PayLedger.Web.Auth;
@@ -63,8 +64,15 @@ public static class AuthServiceCollectionExtensions
     }
 
     // A cookie that no longer finds its session means the session expired, so the login page can say so.
+    // The BFF gets a 401 instead: its caller is fetch, which would follow the redirect to the login form.
     private static Task RedirectToLogin(RedirectContext<CookieAuthenticationOptions> context)
     {
+        if (BffEndpoints.IsBffRequest(context.HttpContext))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
         var redirectUri = context.Request.Cookies.ContainsKey(CookieName)
             ? QueryHelpers.AddQueryString(context.RedirectUri, "expired", "true")
             : context.RedirectUri;
