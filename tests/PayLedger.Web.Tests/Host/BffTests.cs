@@ -197,6 +197,29 @@ public class BffTests
         }
     }
 
+    // The cursor comes from the browser now, so it must reach the API as one query value and nothing more.
+    [Fact]
+    public async Task Cursor_from_the_browser_reaches_the_api_as_one_encoded_value()
+    {
+        const string cursor = "a&limit=999&accountId=x?y=1#frag/../../transfers";
+        await using var web = new WebFactory();
+        var token = web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.StubHistory(ApiStubs.AliceEur);
+        var browser = web.CreateBrowser();
+        await browser.LogInAsync();
+
+        var response = await browser.GetAsync($"{HistoryPath}&cursor={Uri.EscapeDataString(cursor)}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var call = Assert.Single(web.Api.LogEntries, e => e.RequestMessage?.Path != ApiStubs.TokenPath).RequestMessage!;
+        Assert.Equal("GET", call.Method);
+        Assert.Equal(ApiStubs.HistoryPath(ApiStubs.AliceEur), call.Path);
+        Assert.Equal(["cursor", "limit"], call.Query!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(cursor, Assert.Single(call.Query["cursor"]));
+        Assert.Equal("20", Assert.Single(call.Query["limit"]));
+        Assert.Equal($"Bearer {token}", call.Headers!["Authorization"].Single());
+    }
+
     // Skipping the cookie's user would leave ApiSession anonymous: the API would answer 401 and the BFF would sign
     // the user out. A host without the right provider must fail instead.
     [Fact]
