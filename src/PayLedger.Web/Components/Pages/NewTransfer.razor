@@ -19,7 +19,8 @@
     @if (SourceAccounts is { } accounts)
     {
         <MudPaper Class="pa-4 transfer-form" Elevation="1">
-            <MudSelect T="Guid?" Label="From" @bind-Value="_sourceId" Variant="Variant.Outlined" Class="mb-3"
+            @* MudSelect keeps the text of the item that was picked, so a reloaded list gets a new select to show its balances. *@
+            <MudSelect @key="SourceAccounts" T="Guid?" Label="From" @bind-Value="_sourceId" Variant="Variant.Outlined" Class="mb-3"
                        Error="@_errors.ContainsKey(SourceField)" ErrorText="@_errors.GetValueOrDefault(SourceField)">
                 @foreach (var account in accounts)
                 {
@@ -107,17 +108,23 @@
         if (SourceAccounts is null)
         {
             using var activity = UserActions.Start("load accounts", RendererInfo.IsInteractive);
-            var result = await Api.ListAccountsAsync(cursor: null, PageClosed);
-            if (await SessionEndedAsync(result) || IsClosed)
-            {
-                return;
-            }
-
-            _loadProblem = result.Problem;
-            SourceAccounts = result.Value is { } page ? [.. page.Items] : null;
+            await LoadAccountsAsync();
         }
 
         _sourceId = SourceAccounts?.FirstOrDefault(a => a.Id == From)?.Id;
+    }
+
+    // A failed reload keeps the list the form already shows, so the user can still send.
+    private async Task LoadAccountsAsync()
+    {
+        var result = await Api.ListAccountsAsync(cursor: null, PageClosed);
+        if (await SessionEndedAsync(result) || IsClosed)
+        {
+            return;
+        }
+
+        _loadProblem = result.Problem;
+        SourceAccounts = result.Value is { } page ? [.. page.Items] : SourceAccounts;
     }
 
     private async Task SendAsync()
@@ -155,6 +162,12 @@
             if (TransferKeyStore.IsDefinite(result.StatusCode) && Connection.IsUp)
             {
                 Keys.Settle(sessionId, request);
+            }
+
+            // Money moved (now or, for a replay, earlier), so the balances in the From list are out of date.
+            if (result.Value is not null)
+            {
+                await LoadAccountsAsync();
             }
         }
         finally
