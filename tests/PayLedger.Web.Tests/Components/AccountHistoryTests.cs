@@ -119,6 +119,19 @@ public class AccountHistoryTests : BunitContext
     }
 
     [Fact]
+    public void Failed_next_keeps_the_page_and_shows_the_problem()
+    {
+        var page = RenderPage();
+        _history.History = (_, _, _) => new ApiResult<HistoryPage>(null, ApiProblem.Unavailable(), null, false, null);
+
+        Button(page, "Next").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("The PayLedger API isn't answering.", page.Markup));
+        Assert.Contains("Page 1", page.Markup);
+        Assert.Equal(2, page.FindAll("tr.history-entry").Count);
+    }
+
+    [Fact]
     public void Dashboard_server_down_says_so()
     {
         _history.Account = _ => new ApiResult<Account>(null, ApiProblem.DashboardUnavailable(), null, false, null);
