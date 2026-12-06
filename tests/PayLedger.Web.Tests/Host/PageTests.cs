@@ -178,6 +178,22 @@ public partial class PageTests
         Assert.Equal($"Bearer {token}", web.Api.CallsTo(ApiStubs.HistoryPath(ApiStubs.AliceEur)).Single().RequestMessage!.Headers!["Authorization"].Single());
     }
 
+    // The BFF's no-store and ProblemDetails status pages are for /bff only.
+    [Fact]
+    public async Task Missing_page_outside_the_bff_still_gets_the_html_status_page()
+    {
+        await using var web = new WebFactory();
+        var browser = web.CreateBrowser();
+
+        var response = await browser.GetAsync("/no-such-page", TestContext.Current.CancellationToken);
+        var html = await response.ReadHtmlAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("There's no page at this address.", html);
+        Assert.NotEqual(true, response.Headers.CacheControl?.NoStore);
+    }
+
     // The state the server hands to WebAssembly: a base64 JSON object whose values are base64 JSON, one per key.
     private static Dictionary<string, string> WebAssemblyState(string html)
     {

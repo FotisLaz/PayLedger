@@ -137,6 +137,19 @@ public class BffTests
         await AssertProblemAsync(response);
     }
 
+    // No endpoint matches, so this is the pages' re-executing status page's case too. /bff must not get the HTML one.
+    [Fact]
+    public async Task Unknown_bff_path_returns_404_problem_not_an_html_page()
+    {
+        await using var web = new WebFactory();
+        var browser = web.CreateBrowser();
+
+        var response = await browser.GetAsync("/bff/no-such-endpoint", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await AssertProblemAsync(response);
+    }
+
     [Fact]
     public async Task Token_never_appears_in_any_bff_response()
     {
