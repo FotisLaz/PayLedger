@@ -39,9 +39,10 @@ jobs:
       - name: Docker build web
         run: docker build -f src/PayLedger.Web/Dockerfile -t payledger-web:ci .
 
-      # The published image, not the build output: a missing framework script only showed up there.
+      # The published image, not the build output: a missing framework script only showed up there. WEB_IMAGE also
+      # checks the WebAssembly runtime and the Client assembly, which no page names in its HTML.
       - name: Smoke test web image assets
         run: |
           docker run -d --name web-smoke -p 127.0.0.1:8082:8080 -e Api__BaseUrl=http://localhost:9 payledger-web:ci
           for attempt in $(seq 1 30); do curl -sf http://localhost:8082/health/live > /dev/null && break; sleep 1; done
-          tools/smoke/check-web-assets.sh http://localhost:8082 /login
+          WEB_IMAGE=payledger-web:ci tools/smoke/check-web-assets.sh http://localhost:8082 /login
