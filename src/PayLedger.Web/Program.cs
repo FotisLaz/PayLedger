@@ -4,6 +4,7 @@ using MudBlazor.Services;
 
 using PayLedger.Web.Api;
 using PayLedger.Web.Auth;
+using PayLedger.Web.Bff;
 using PayLedger.Web.Components;
 using PayLedger.Web.Telemetry;
 using PayLedger.Web.Transfers;
@@ -31,7 +32,10 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true);
+app.UseWhen(BffEndpoints.IsBffRequest, bff => bff.UseBffResponses());
+app.UseWhen(
+    context => !BffEndpoints.IsBffRequest(context),
+    pages => pages.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true));
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -40,6 +44,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapHealthChecks("/health/live");
 app.MapLogout();
+app.MapBff();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
