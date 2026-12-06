@@ -245,6 +245,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 - When the API answers 401, the BFF signs the session out first. The session leaves the store and the cookie is cleared, so the next call, or any page load, is anonymous.
 - The page does a full reload to `/login?expired=true&returnUrl=<this page>`. It can't navigate inside WebAssembly, because the login page is static SSR on the server. The return URL is always a path on this site, and the login page sends anything else to `/`.
 - Unlike a Server page, a page in WebAssembly doesn't check its session every minute. It finds out on its next call, when the user presses Next or Previous.
+- Checked by hand in Brave: after a sign-out in another tab, Previous in the WebAssembly page did a full reload to `/login?expired=true&returnUrl=%2Faccounts%2F<id>`, which said "Your session has expired. Sign in again."
 
 **Tests:** `BffTests.Anonymous_call_returns_401_problem_not_a_redirect`, `Call_after_the_session_expired_returns_401`, `Api_401_ends_the_session_and_returns_401`, `BffHistoryClientTests.Unauthorized_answer_is_flagged`, `AccountHistoryTests.Unauthorized_on_the_next_page_ends_the_session`, `BrowserSessionExpiryTests.Reloads_into_the_login_page_with_the_current_page_as_return_url`, `LoginPageTests.Return_url_is_always_a_path_on_this_site`, `LoginTests.Login_with_an_off_site_return_url_lands_on_the_home_page`.
 
