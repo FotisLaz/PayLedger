@@ -4,6 +4,7 @@
     <Project Path="src/PayLedger.Core/PayLedger.Core.csproj" />
     <Project Path="src/PayLedger.Infrastructure/PayLedger.Infrastructure.csproj" />
     <Project Path="src/PayLedger.Web/PayLedger.Web.csproj" />
+    <Project Path="src/PayLedger.Web.Client/PayLedger.Web.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PayLedger.IntegrationTests/PayLedger.IntegrationTests.csproj" />
