@@ -20,12 +20,14 @@ public class NewTransferTests : DashboardContext
     private static readonly Guid Destination = Guid.NewGuid();
 
     private readonly Queue<Func<Task<HttpResponseMessage>>> _transferAnswers = new();
+    private long _sourceBalance = Source.Balance;
 
     public NewTransferTests()
     {
         Api.Respond = request => request.RequestUri!.AbsolutePath switch
         {
-            "/api/v1/accounts" => Task.FromResult(StubApi.Json(HttpStatusCode.OK, new { items = new[] { Source }, nextCursor = (string?)null })),
+            "/api/v1/accounts" => Task.FromResult(StubApi.Json(
+                HttpStatusCode.OK, new { items = new[] { Source with { Balance = _sourceBalance } }, nextCursor = (string?)null })),
             "/api/v1/transfers" => _transferAnswers.Dequeue()(),
             _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)),
         };
@@ -145,6 +147,24 @@ public class NewTransferTests : DashboardContext
 
         form.WaitForAssertion(() => Assert.Contains("Already sent.", form.Markup));
         Assert.Equal(Transfers[0].IdempotencyKey, Transfers[1].IdempotencyKey);
+    }
+
+    [Fact]
+    public void Source_balance_is_reloaded_after_a_transfer_is_sent()
+    {
+        _transferAnswers.Enqueue(() =>
+        {
+            _sourceBalance -= 2500;
+            return Task.FromResult(Created());
+        });
+        var form = RenderForm();
+        Assert.Contains("1,000.00 EUR", form.Markup);
+
+        Fill(form, Destination.ToString(), "25.00");
+        Button(form, "Send").Click();
+
+        form.WaitForAssertion(() => Assert.Contains("975.00 EUR", form.Markup));
+        Assert.DoesNotContain("1,000.00 EUR", form.Markup);
     }
 
     [Fact]
