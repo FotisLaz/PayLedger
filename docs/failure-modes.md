@@ -238,7 +238,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 ## Dashboard: the BFF answers 401 in the WebAssembly page
 
-**What fails:** the account page runs in WebAssembly and its session is gone. The token expired, the user signed out in another tab, the Web app restarted (sessions live in its memory), or the API answers 401 to the BFF.
+**What fails:** the account page runs in WebAssembly, which happens only after a full load with the runtime cached (ADR 0012), and its session is gone. The token expired, the user signed out in another tab, the Web app restarted (sessions live in its memory), or the API answers 401 to the BFF.
 
 **What the system does:**
 - Every `/bff` call without a valid session gets a 401 ProblemDetails, never a 302. `fetch` follows redirects, so a 302 would hand the page the login form instead of JSON.
@@ -250,7 +250,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 ## Dashboard: API is down while the page runs in WebAssembly
 
-**What fails:** the API refuses connections, times out or answers 5xx while the account page runs in WebAssembly.
+**What fails:** the API refuses connections, times out or answers 5xx while the account page runs in WebAssembly, which happens only after a full load with the runtime cached (ADR 0012).
 
 **What the system does:**
 - The BFF calls the API through the same typed client as the Server pages, so the same resilience handler applies: 5 seconds per attempt and 15 in total, up to 2 retries of transient failures with exponential backoff from 200 ms and jitter, and the circuit breaker shared by all users, which opens for 15 seconds when at least half of 10 or more calls in 30 seconds fail.
