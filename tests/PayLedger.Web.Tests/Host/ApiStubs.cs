@@ -16,6 +16,10 @@ public static class ApiStubs
 
     public static readonly Guid AliceEur = Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
 
+    public static string AccountPath(Guid accountId) => $"{AccountsPath}/{accountId}";
+
+    public static string HistoryPath(Guid accountId) => $"{AccountsPath}/{accountId}/history";
+
     public static string StubToken(this WireMockServer api, string role, DateTimeOffset expiresAt)
     {
         var token = FakeJwt.Create(role);
@@ -43,6 +47,36 @@ public static class ApiStubs
                 },
                 nextCursor = (string?)null,
             }));
+
+    public static void StubAccount(this WireMockServer api, Guid accountId) =>
+        api.Answer(AccountPath(accountId), Json(200, new
+        {
+            id = accountId,
+            ownerId = Guid.NewGuid(),
+            name = "Alice EUR",
+            currency = "EUR",
+            balance = 100_000,
+            overdraftLimit = 0,
+            createdAt = DateTimeOffset.UtcNow,
+        }));
+
+    public static void StubHistory(this WireMockServer api, Guid accountId) =>
+        api.Answer(HistoryPath(accountId), Json(200, new
+        {
+            items = new[]
+            {
+                new
+                {
+                    entryId = Guid.NewGuid(),
+                    transactionId = Guid.NewGuid(),
+                    type = "Transfer",
+                    amount = -2_500,
+                    currency = "EUR",
+                    createdAt = DateTimeOffset.UtcNow,
+                },
+            },
+            nextCursor = "page-2",
+        }));
 
     public static void Answer(this WireMockServer api, string path, IResponseBuilder response) =>
         api.Given(Request.Create().WithPath(path)).RespondWith(response);
