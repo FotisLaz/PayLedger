@@ -23,14 +23,17 @@ public class LoginTests
         Assert.DoesNotContain(token, cookie, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Login_never_redirects_to_another_site()
+    [Theory]
+    [InlineData("https://evil.example/x")]
+    [InlineData("//evil.example/x")]
+    [InlineData("/\\evil.example/x")]
+    public async Task Login_with_an_off_site_return_url_lands_on_the_home_page(string returnUrl)
     {
         await using var web = new WebFactory();
         web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
         var browser = web.CreateBrowser();
 
-        var response = await browser.LogInAsync("/login?returnUrl=%2F%2Fevil.example");
+        var response = await browser.LogInAsync($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
 
         Assert.Equal("/", Browser.PathOf(response.Headers.Location));
     }
