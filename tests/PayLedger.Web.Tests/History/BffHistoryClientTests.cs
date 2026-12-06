@@ -74,4 +74,30 @@ public class BffHistoryClientTests
         Assert.Null(result.StatusCode);
         Assert.Equal("The dashboard server isn't answering.", result.Problem!.Title);
     }
+
+    // Program.cs gives the real client 20 seconds. The short timeout here only keeps the test fast.
+    [Fact]
+    public async Task Hanging_dashboard_server_times_out_as_not_answering()
+    {
+        var client = new BffHistoryClient(new HttpClient(new NeverAnswers())
+        {
+            BaseAddress = new Uri("https://localhost/"),
+            Timeout = TimeSpan.FromMilliseconds(100),
+        });
+
+        var result = await client.GetHistoryAsync(AccountId, null, 20, TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Value);
+        Assert.Null(result.StatusCode);
+        Assert.Equal(ApiProblem.DashboardUnavailable().Title, result.Problem!.Title);
+    }
+
+    private sealed class NeverAnswers : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable: the delay only ends by cancellation.");
+        }
+    }
 }
