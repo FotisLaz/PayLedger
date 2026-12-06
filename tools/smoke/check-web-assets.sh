@@ -4,6 +4,9 @@
 #
 # Usage: check-web-assets.sh <base-url> <path>...
 #   COOKIE_JAR=<file> to send a signed-in session, e.g. for "/".
+#   WEB_IMAGE=<image> to also check the WebAssembly files of the account page. No page's HTML names them:
+#     blazor.web.js loads dotnet.js at runtime, and the .wasm list is inside dotnet.js. So the file names come
+#     from the image's wwwroot/_framework, and each one is fetched from <base-url> without a cookie.
 set -euo pipefail
 
 base="${1:?usage: check-web-assets.sh <base-url> <path>...}"
@@ -31,5 +34,29 @@ for path in "$@"; do
     fi
   done
 done
+
+if [ -n "${WEB_IMAGE:-}" ]; then
+  # MSYS_NO_PATHCONV keeps Git Bash on Windows from rewriting the container path.
+  framework=$(MSYS_NO_PATHCONV=1 docker run --rm --entrypoint ls "$WEB_IMAGE" /app/wwwroot/_framework)
+  # The runtime's loader, the runtime itself, and the account page's own assembly. The last two are fingerprinted.
+  for pattern in '^dotnet\.js$' '^dotnet\.native\.[a-z0-9]+\.wasm$' '^PayLedger\.Web\.Client\.[a-z0-9]+\.wasm$'; do
+    name=$(grep -E "$pattern" <<<"$framework" | head -n 1 || true)
+    if [ -z "$name" ]; then
+      echo "FAIL $WEB_IMAGE has no _framework file matching $pattern"
+      failed=1
+      continue
+    fi
+
+    case "$name" in
+      *.wasm) expected=application/wasm ;;
+      *) expected=text/javascript ;;
+    esac
+    result=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{content_type}' "$base/_framework/$name")
+    echo "$result $WEB_IMAGE -> _framework/$name"
+    if [[ "$result" != "200 $expected"* ]]; then
+      failed=1
+    fi
+  done
+fi
 
 exit "$failed"
