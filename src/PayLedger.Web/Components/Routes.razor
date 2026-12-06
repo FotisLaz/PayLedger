@@ -1,4 +1,4 @@
-<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="[typeof(PayLedger.Web.Client._Imports).Assembly]" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
         @* The authorization middleware already redirects anonymous users and wrong roles before a page renders. *@
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">

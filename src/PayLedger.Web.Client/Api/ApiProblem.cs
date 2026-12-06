@@ -13,6 +13,10 @@ public sealed record ApiProblem(int? Status, string Title, string? Detail, strin
     public static ApiProblem Unavailable() =>
         new(null, "The PayLedger API isn't answering.", "Try again in a moment.", CurrentTraceId(), NoErrors);
 
+    // The page runs in WebAssembly and got no answer from the Web app itself.
+    public static ApiProblem DashboardUnavailable() =>
+        new(null, "The dashboard server isn't answering.", "Try again in a moment.", CurrentTraceId(), NoErrors);
+
     public static ApiProblem Unreadable() =>
         new(null, "The PayLedger API sent an answer the dashboard can't read.", null, CurrentTraceId(), NoErrors);
 

@@ -1,8 +1,8 @@
 @page "/accounts/{Id:guid}"
 @attribute [Authorize]
-@rendermode InteractiveServer
+@rendermode InteractiveAuto
 @inherits ApiPageBase
-@inject PayLedgerApiClient Api
+@inject IHistoryClient HistoryApi
 
 <PageTitle>@(AccountInfo?.Name ?? "Account") · PayLedger</PageTitle>
 
@@ -94,7 +94,7 @@
         }
 
         using var activity = UserActions.Start("load account", RendererInfo.IsInteractive);
-        var result = await Api.GetAccountAsync(Id, PageClosed);
+        var result = await HistoryApi.GetAccountAsync(Id, PageClosed);
         if (await SessionEndedAsync(result) || IsClosed)
         {
             return;
@@ -130,7 +130,7 @@
         try
         {
             using var activity = UserActions.Start("load history", RendererInfo.IsInteractive);
-            var result = await Api.GetHistoryAsync(Id, _cursors[index], PageSize, PageClosed);
+            var result = await HistoryApi.GetHistoryAsync(Id, _cursors[index], PageSize, PageClosed);
             if (await SessionEndedAsync(result) || IsClosed)
             {
                 return;
