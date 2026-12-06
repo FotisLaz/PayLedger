@@ -49,7 +49,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Dashboard errors show the API's ProblemDetails title, detail and traceId, never a stack trace.
 - Dashboard API client with the standard resilience handler. It doesn't retry 429, and its total timeout stays under the 30 second idempotency lease.
 - A click in the dashboard and the API calls it makes show up as one trace in the Aspire Dashboard.
-- The account page is InteractiveAuto, from its own `PayLedger.Web.Client` project: the first visit runs on the server, and later visits run in WebAssembly once the runtime is cached.
+- The account page is InteractiveAuto, from its own `PayLedger.Web.Client` project. Every other interactive page is Server, so the account page runs in WebAssembly only on a full load (reload, new tab, typed URL) once the runtime is cached, and on Server otherwise (ADR 0012).
 - In WebAssembly the account page calls the Web app's own `/bff` endpoints with the session cookie, and the Web app calls the API with the token. Only the user's name and role reach the browser (ADR 0012).
 - The BFF answers an anonymous or expired call with a 401 ProblemDetails, never a redirect, and the page reloads into the login page. No BFF answer is cached.
 - CI runs the published web image and checks that it serves the WebAssembly runtime and the Client assembly.

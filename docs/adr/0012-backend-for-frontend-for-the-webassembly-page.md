@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-The account page (history with keyset paging) is now InteractiveAuto. The first visit runs on the server. Once the runtime is cached, later visits run in WebAssembly in the browser, where the session store that holds the API token (ADR 0011) is out of reach. The page still has to read the account and its history. I looked at three options: give the browser the token, have the browser call the API with the session cookie, or put a backend-for-frontend (BFF) in the Web app.
+The account page (history with keyset paging) is now InteractiveAuto. `blazor.web.js` picks the mode when the page's component starts (`getAutoRenderMode` in .NET 10). It uses WebAssembly if WebAssembly components are already on the page, and Server if Server components are. Otherwise it uses WebAssembly when the runtime has loaded or its resource hash in localStorage says it's cached, and Server while the runtime downloads in the background. Every other interactive page in this dashboard is Server, so the account page runs in WebAssembly only on a full load (reload, new tab, typed URL) once the runtime is cached. Reached from My accounts, it runs on Server. In WebAssembly it runs in the browser, where the session store that holds the API token (ADR 0011) is out of reach. The page still has to read the account and its history. I looked at three options: give the browser the token, have the browser call the API with the session cookie, or put a backend-for-frontend (BFF) in the Web app.
 
 ## Decision
 
