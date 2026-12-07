@@ -46,3 +46,45 @@ jobs:
           docker run -d --name web-smoke -p 127.0.0.1:8082:8080 -e Api__BaseUrl=http://localhost:9 payledger-web:ci
           for attempt in $(seq 1 30); do curl -sf http://localhost:8082/health/live > /dev/null && break; sleep 1; done
           WEB_IMAGE=payledger-web:ci tools/smoke/check-web-assets.sh http://localhost:8082 /login
+
+  # Runs each k6 script once with one VU, so an API change that breaks a script fails here. It records no numbers,
+  # because a shared runner's timings mean nothing; the measured runs are in docs/performance.md.
+  loadtest-scripts:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE: docker compose -p plci -f docker-compose.yml -f loadtest/compose.loadtest.yml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Throwaway secrets
+        run: |
+          for name in MSSQL_SA_PASSWORD DEMO_USER_PASSWORD LOADTEST_DEMO_PASSWORD; do
+            value="Ci1!$(openssl rand -hex 16)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          for name in JWT_SIGNING_KEY PROVIDER_WEBHOOK_SECRET WEBHOOK_SUBSCRIBER_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Start sql, api and fakeprovider
+        run: $COMPOSE up -d --build --wait sql api fakeprovider
+
+      - name: Seed a small history
+        run: >-
+          $COMPOSE exec -T sql sh -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -I
+          -d PayLedgerLoad -v HistoryTransactions=1000 -i /loadtest/sql/seed.sql'
+
+      - name: Run each script once
+        run: |
+          k6() { $COMPOSE run --rm --no-deps -T k6 run --quiet -e SMOKE=1 -e DEMO_PASSWORD="$LOADTEST_DEMO_PASSWORD" "$@"; }
+          k6 -e SCENARIO=spread transfers.js
+          k6 -e SCENARIO=hot transfers.js
+          k6 history.js
+          k6 reconcile.js
+
+      - name: API logs
+        if: failure()
+        run: $COMPOSE logs api --tail 200
