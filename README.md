@@ -53,6 +53,8 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - In WebAssembly the account page calls the Web app's own `/bff` endpoints with the session cookie, and the Web app calls the API with the token. Only the user's name and role reach the browser (ADR 0012).
 - The BFF answers an anonymous or expired call with a 401 ProblemDetails, never a redirect, and the page reloads into the login page. No BFF answer is cached.
 - CI runs the published web image and checks that it serves the WebAssembly runtime and the Client assembly.
+- Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
+- Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. It cut the 409 rate on a hot account from 49% to 41% (ADR 0013, [performance](docs/performance.md)).
 
 ## Roadmap
 
@@ -66,7 +68,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 7, observability: OpenTelemetry traces, metrics and structured logs in the Aspire Dashboard.
 - [x] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
 - [x] Step 8b, WebAssembly history page: the account page runs as InteractiveAuto and calls a backend-for-frontend in WebAssembly.
-- [ ] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
+- [x] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
 
@@ -213,6 +215,22 @@ dotnet ef migrations add <Name> --project src/PayLedger.Infrastructure --startup
 ```
 
 Adding a migration doesn't connect to a database. For commands that do, set `PAYLEDGER_DESIGN_CONNECTION` to a connection string.
+
+## Load testing
+
+The load tests run in their own compose project (`plload-<phase>`), with ports on `127.0.0.1:38xxx` and their own `PayLedgerLoad` database, so they never touch the default stack. k6 runs from `grafana/k6:2.4.0` inside the compose network. Pick a throwaway demo password for the load-test database and keep it outside the repo; both phases of a comparison need the same one.
+
+```bash
+export LOADTEST_DEMO_PASSWORD='<throwaway password>'
+loadtest/prepare.sh before                  # build, seed 1M history transactions, take the base backup
+loadtest/run.sh before spread 1             # spread | hot | history; run number; add "diag" for plans and traces
+loadtest/counters-summary.sh loadtest/results/before/spread-1
+docker compose -p plload-before -f docker-compose.yml -f loadtest/compose.loadtest.yml \
+  run --rm --no-deps -T k6 run --quiet -e PHASE=before report.js
+loadtest/prepare.sh after before            # a second phase on the same data, after a change
+```
+
+Each run restores the base backup, warms up for 30 s, then measures 60 s at 50 VUs and calls reconciliation. Results go to `loadtest/results/` (gitignored). Method, numbers and findings are in [docs/performance.md](docs/performance.md). CI only runs each script once with one VU, to catch a script that no longer matches the API.
 
 ## Tests
 
