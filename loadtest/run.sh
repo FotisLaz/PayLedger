@@ -41,11 +41,18 @@ sql -d PayLedgerLoad -i /loadtest/sql/warm-cache.sql > /dev/null
 compose up -d --no-deps --wait api
 log "api image=$(docker inspect --format '{{.Image}}' "$(compose ps -q api)")"
 
+counters=System.Runtime,Microsoft.AspNetCore.Hosting,Microsoft.Data.SqlClient.EventSource,PayLedger.Api
+histograms=10
+if [ "$mode" = diag ]; then
+  # Client-side SQL command time and EF Core's own counters, to split a request's time between the API and SQL Server.
+  # dotnet-counters drops histograms past --maxHistograms, and every route and SQL statement shape is one.
+  counters="$counters,OpenTelemetry.Instrumentation.SqlClient,Microsoft.EntityFrameworkCore"
+  histograms=50
+fi
 docker rm -f "$project-counters" > /dev/null 2>&1 || true
 docker run -d --name "$project-counters" --pid "container:$(compose ps -q api)" \
   -v "${project}_diag:/tmp" -v "$(host_path "$out"):/out" "$diag_image" \
-  collect -p 1 --format csv -o /out/counters.csv --refresh-interval 1 \
-  --counters System.Runtime,Microsoft.AspNetCore.Hosting,Microsoft.Data.SqlClient.EventSource,PayLedger.Api > /dev/null
+  collect -p 1 --format csv -o /out/counters.csv --refresh-interval 1 --maxHistograms "$histograms" --counters "$counters" > /dev/null
 
 k6 -e SCENARIO="$scenario" -e VUS=10 -e DURATION=30s "$script" > "$out/warmup.txt" 2>&1
 sql -d PayLedgerLoad -h -1 -i /loadtest/sql/diag-reset.sql > /dev/null
