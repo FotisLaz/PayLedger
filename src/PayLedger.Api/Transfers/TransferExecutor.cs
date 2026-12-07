@@ -73,8 +73,11 @@ public sealed class TransferExecutor(
 
     private async Task<TransferOutcome> PostAsync(TransferCommand command, CancellationToken cancellationToken)
     {
+        // A locking read (ADR 0013). A snapshot read returns the version another transfer is replacing, so the rowversion
+        // check would fail after waiting for its commit anyway. This waits for that commit and reads what it wrote.
+        // It runs before SaveChanges opens the transaction, so nothing is held while it waits.
         var accounts = await db.Accounts
-            .Where(a => a.Id == command.SourceAccountId || a.Id == command.DestinationAccountId)
+            .FromSql($"SELECT * FROM [Accounts] WITH (READCOMMITTEDLOCK) WHERE [Id] IN ({command.SourceAccountId}, {command.DestinationAccountId})")
             .ToListAsync(cancellationToken);
 
         var source = accounts.Single(a => a.Id == command.SourceAccountId);
