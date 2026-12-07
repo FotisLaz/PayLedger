@@ -1,0 +1,50 @@
+# Load-test override. Always used with its own project name, so it never touches the default stack or its volume:
+#   docker compose -p plload-before -f docker-compose.yml -f loadtest/compose.loadtest.yml ...
+# Paths are relative to the repo root, the directory of the first compose file.
+services:
+  sql:
+    ports: !override
+      - "127.0.0.1:38433:1433"
+    volumes:
+      - ./loadtest/sql:/loadtest/sql:ro
+
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Database__ConnectionString: "Server=sql;Database=PayLedgerLoad;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Database__DemoUserPassword: ${LOADTEST_DEMO_PASSWORD:?Set LOADTEST_DEMO_PASSWORD}
+      # The default is 20 per 10 seconds per user, and every load account belongs to one user.
+      RateLimiting__MoneyMovementPermitLimit: "1000000"
+      # Empty means no export. Diagnostic runs point it at the aspire-dashboard service.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${LOADTEST_OTLP_ENDPOINT:-}
+      Logging__LogLevel__Default: ${LOADTEST_LOG_LEVEL:-Information}
+    ports: !override
+      - "127.0.0.1:38080:8080"
+    # Shared with the dotnet-counters sidecar, which finds the runtime's diagnostics socket here.
+    volumes:
+      - diag:/tmp
+
+  fakeprovider:
+    ports: !override
+      - "127.0.0.1:38081:8080"
+
+  web:
+    profiles: [unused]
+    ports: !override
+      - "127.0.0.1:38082:8080"
+
+  aspire-dashboard:
+    profiles: [diag]
+    ports: !override
+      - "127.0.0.1:38888:18888"
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    working_dir: /scripts
+    volumes:
+      - ./loadtest:/scripts:ro
+      - ./loadtest/results:/results
+
+volumes:
+  diag:
