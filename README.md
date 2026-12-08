@@ -54,7 +54,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - The BFF answers an anonymous or expired call with a 401 ProblemDetails, never a redirect, and the page reloads into the login page. No BFF answer is cached.
 - CI runs the published web image and checks that it serves the WebAssembly runtime and the Client assembly.
 - Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
-- Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. It cut the 409 rate on a hot account from 49% to 41% (ADR 0013, [performance](docs/performance.md)).
+- Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. On a hot account it cut the 409 rate from 49% to 41%, with no proven throughput gain and p95 25 ms worse (ADR 0013, [performance](docs/performance.md)).
 
 ## Roadmap
 
