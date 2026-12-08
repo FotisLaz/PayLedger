@@ -51,6 +51,7 @@ jobs:
   # because a shared runner's timings mean nothing; the measured runs are in docs/performance.md.
   loadtest-scripts:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE: docker compose -p plci -f docker-compose.yml -f loadtest/compose.loadtest.yml
     steps:
