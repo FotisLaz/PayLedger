@@ -21,7 +21,7 @@ Step 9 load-tested the API's transfers and history with k6, looked for the bottl
 - Every load account belongs to alice. So all idempotency keys share one `UserId`, and all VUs use one token.
 - One closed model at one load level (50 VUs). It finds a ceiling at that concurrency, not how latency grows with load.
 - k6, the API and SQL Server share 16 threads. In the history scenario the API alone used about 5.7 cores.
-- The log sits on Docker Desktop's virtual disk. A log flush (fsync) took 6.5 to 7 ms on average here, and that sets the commit cost of every transfer. Azure SQL will have a different number.
+- The log sits on Docker Desktop's virtual disk, and its flush (fsync) sets the commit cost of every transfer. The average `PREEMPTIVE_OS_FLUSHFILEBUFFERS` wait was 6.1 to 7.5 ms in the spread runs and 3.9 to 4.2 ms in the hot runs, across both phases. Azure SQL will have different numbers.
 - The run-to-run spread is about 10% for spread: an earlier set of the same 9 runs had a spread median of 1,319 requests/s against 1,476 in the set below. I re-ran that set because my wait filter had hidden the log flush waits, and I only report the second set.
 
 ## Results
@@ -33,7 +33,7 @@ Step 9 load-tested the API's transfers and history with k6, looked for the bottl
 | Before | 32.2 (31.7–34.1) | 47.0 (45.2–50.7) | 57.6 (54.3–63.1) | 1,476 (1,391–1,505) | 0% | 0% |
 | After | 33.0 (31.0–33.5) | 51.6 (50.0–52.2) | 64.4 (63.8–64.6) | 1,417 (1,407–1,493) | 0% | 0% |
 
-p50, p95 and requests/s stayed inside the before range, so I claim no change. p99 came out 0.7 to 1.5 ms above the before max (63.8–64.6 against 63.1 ms). Spread does run the changed code: every transfer now takes a shared lock on both accounts, even when nobody else is writing them. History, which doesn't run the changed code, moved 3.9% between the phases at the median, which is the phase drift on this machine. The p99 rise can't be separated from that drift or from the small cost of the extra shared lock.
+Spread runs the changed code: every transfer now takes a shared lock on both accounts, even when nobody else is writing them. At the median, p95 rose 4.6 ms (51.6 ms is above the before max of 50.7, though the ranges overlap), p99 rose 6.8 ms and is outside the range, and requests/s fell 4%. History, which doesn't run the changed code, ran about 4% faster in the after phase, so the drift between the phases would have made spread faster, not slower. Spread looks slightly slower in the after phase, against the direction of the drift, so the locking read may cost a little on the uncontended path. Only p99 is outside the range, so it isn't proven, and I didn't measure it further.
 
 **Hot**: all 50 VUs debit the same account, each into its own destination. 409s aren't retried.
 
@@ -45,9 +45,10 @@ p50, p95 and requests/s stayed inside the before range, so I claim no change. p9
 Errors (5xx and other 4xx) were 0% in every run. Conflicts come from `transfer_conflicts_total`, read with dotnet-counters, divided by the successful transfers of the same run.
 
 - The 409 rate and the conflicts per successful transfer dropped outside the run-to-run range.
-- Successful transfers per second rose 12% at the median. That's larger than the 3.9% phase drift that history shows, but the ranges still overlap (the slowest after run, 120.3/s, is below the fastest before run, 120.7/s). It isn't a proven throughput gain.
-- p95 got 25 ms worse, outside the range. That's the trade-off. Total requests/s dropped too, because fewer requests end in a quick 409.
+- Successful transfers per second rose 12% at the median. That's larger than the 3.9% phase drift that history shows, but part of it may be that drift, and the ranges still overlap (the slowest after run, 120.3/s, is below the fastest before run, 120.7/s). It isn't a proven throughput gain.
+- p95 got 25 ms worse, outside the range. That's the trade-off. Total requests/s dropped too.
 - p50 and p99 stayed within the range.
+- 409s aren't quick: they come after 5 attempts with backoff. From the k6 averages, a 409 took 352 to 360 ms before and 380 to 390 ms after, and a successful transfer 90 to 92 ms before and 125 to 131 ms after. The successful ones now include their wait on the locking read.
 
 **History**: each iteration reads the first page of 50 entries of one history account and follows `nextCursor` for up to 4 more pages. 7 in 10 iterations are unfiltered, 2 in 10 filter on the last 30 days and 1 in 10 on `type=Deposit`.
 
@@ -56,7 +57,7 @@ Errors (5xx and other 4xx) were 0% in every run. Conflicts come from `transfer_c
 | Before | 8.7 (8.4–8.8) | 14.9 (14.4–15.2) | 19.5 (18.4–20.0) | 5,325 (5,256–5,481) | 0% |
 | After | 8.3 (8.3–8.4) | 14.3 (14.1–14.4) | 18.6 (18.2–18.9) | 5,533 (5,527–5,573) | 0% |
 
-History is the control: it doesn't run the changed code. p50, p95 and p99 overlap or touch the before range, but requests/s came out 46/s above it, 3.9% at the median (5,325 to 5,533), and the latencies moved 4.0 to 4.6%. With no code change on this path, about 4% is how much two phases differ on their own on this machine.
+History is the control: it doesn't run the changed code. p50, p95 and p99 overlap or touch the before range, but requests/s came out 46/s above it: 3.9% faster at the median (5,325 to 5,533), with latencies 4.0 to 4.6% lower. With no code change on this path, about 4% is how much two phases differ on their own on this machine, and here the after phase was the faster one.
 
 ## What the evidence showed
 
@@ -109,9 +110,9 @@ A likely explanation, not a proven one: when a writer commits, the reads waiting
 ## What wasn't tried
 
 - Making commits cheaper. Delayed durability would give up durability. Folding the idempotency claim into the transfer's transaction would end the 409 for a request with the same key that is still in progress, which is a rule.
-- Queueing writers on a hot account, for example a single writer per account. That's the real fix for a hot account (ADR 0003), but it turns every transfer into asynchronous work.
+- Queueing writers on a hot account, for example a single writer per account. ADR 0003 notes it gives the best throughput on a hot account, but it turns every transfer into asynchronous work.
 - Measuring how long the hot account's exclusive lock is held, from its `UPDATE` to the end of the commit, with an Extended Events session on its key. That would give the serial ceiling of one account in transfers per second. The data here can't give it: the client-side timings don't cover the commit, and the log flush waits can't be tied to one commit.
-- `UPDLOCK` held until the commit. It would serialize the writers instead of letting them conflict, but it makes the concurrency pessimistic (ADR 0003 and 0013 have why it lost).
+- `UPDLOCK` held until the commit. It would serialize the writers instead of letting them conflict, but it makes the concurrency pessimistic, and two transfers going A to B and B to A can deadlock unless every code path locks in the same order (ADR 0003).
 - A single-statement balance update instead of the locking read (ADR 0013).
 - Tuning `OptimisticRetry`'s 5 attempts or its backoff. That trades 409s for latency rather than removing work.
 - `OPTIMIZE_FOR_SEQUENTIAL_KEY` on the outbox: its latch waits were too small (see above).
