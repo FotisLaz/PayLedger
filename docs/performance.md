@@ -33,7 +33,7 @@ Step 9 load-tested the API's transfers and history with k6, looked for the bottl
 | Before | 32.2 (31.7–34.1) | 47.0 (45.2–50.7) | 57.6 (54.3–63.1) | 1,476 (1,391–1,505) | 0% | 0% |
 | After | 33.0 (31.0–33.5) | 51.6 (50.0–52.2) | 64.4 (63.8–64.6) | 1,417 (1,407–1,493) | 0% | 0% |
 
-p50, p95 and requests/s stayed inside the before range, so I claim no change. p99 came out 0.7 ms above the before range (63.8 against 63.1 ms). In spread nothing waits on the locking read, and history, which doesn't run the changed code at all, moved 4% between the phases, so I read it as drift between the phases, not a change.
+p50, p95 and requests/s stayed inside the before range, so I claim no change. p99 came out 0.7 to 1.5 ms above the before max (63.8–64.6 against 63.1 ms). Spread does run the changed code: every transfer now takes a shared lock on both accounts, even when nobody else is writing them. History, which doesn't run the changed code, moved 3.9% between the phases at the median, which is the phase drift on this machine. The p99 rise can't be separated from that drift or from the small cost of the extra shared lock.
 
 **Hot**: all 50 VUs debit the same account, each into its own destination. 409s aren't retried.
 
@@ -45,7 +45,7 @@ p50, p95 and requests/s stayed inside the before range, so I claim no change. p9
 Errors (5xx and other 4xx) were 0% in every run. Conflicts come from `transfer_conflicts_total`, read with dotnet-counters, divided by the successful transfers of the same run.
 
 - The 409 rate and the conflicts per successful transfer dropped outside the run-to-run range.
-- Successful transfers per second rose 12% at the median, but the ranges overlap (the slowest after run, 120.3/s, is below the fastest before run, 120.7/s). It isn't a proven throughput gain.
+- Successful transfers per second rose 12% at the median. That's larger than the 3.9% phase drift that history shows, but the ranges still overlap (the slowest after run, 120.3/s, is below the fastest before run, 120.7/s). It isn't a proven throughput gain.
 - p95 got 25 ms worse, outside the range. That's the trade-off. Total requests/s dropped too, because fewer requests end in a quick 409.
 - p50 and p99 stayed within the range.
 
@@ -56,7 +56,7 @@ Errors (5xx and other 4xx) were 0% in every run. Conflicts come from `transfer_c
 | Before | 8.7 (8.4–8.8) | 14.9 (14.4–15.2) | 19.5 (18.4–20.0) | 5,325 (5,256–5,481) | 0% |
 | After | 8.3 (8.3–8.4) | 14.3 (14.1–14.4) | 18.6 (18.2–18.9) | 5,533 (5,527–5,573) | 0% |
 
-The change doesn't touch history. p50, p95 and p99 overlap or touch the before range, but requests/s came out 46/s above it. With no code change on this path, that 4% shows how much two phases can differ on their own.
+History is the control: it doesn't run the changed code. p50, p95 and p99 overlap or touch the before range, but requests/s came out 46/s above it, 3.9% at the median (5,325 to 5,533), and the latencies moved 4.0 to 4.6%. With no code change on this path, about 4% is how much two phases differ on their own on this machine.
 
 ## What the evidence showed
 
