@@ -33,16 +33,21 @@ Step 9 load-tested the API's transfers and history with k6, looked for the bottl
 | Before | 32.2 (31.7–34.1) | 47.0 (45.2–50.7) | 57.6 (54.3–63.1) | 1,476 (1,391–1,505) | 0% | 0% |
 | After | 33.0 (31.0–33.5) | 51.6 (50.0–52.2) | 64.4 (63.8–64.6) | 1,417 (1,407–1,493) | 0% | 0% |
 
-p50, p95 and requests/s stayed inside the before range, so I claim no change. p99 came out 0.7 ms above the before range. History, which doesn't run the changed code, moved 4% between the phases, so I don't read a change into it either.
+p50, p95 and requests/s stayed inside the before range, so I claim no change. p99 came out 0.7 ms above the before range (63.8 against 63.1 ms). In spread nothing waits on the locking read, and history, which doesn't run the changed code at all, moved 4% between the phases, so I read it as drift between the phases, not a change.
 
 **Hot**: all 50 VUs debit the same account, each into its own destination. 409s aren't retried.
 
-| | p50 ms | p95 ms | p99 ms | Requests/s | Went through per 60 s | 409 rate | Errors | Conflicts per 60 s |
-|---|---|---|---|---|---|---|---|---|
-| Before | 266 (259–266) | 448 (443–457) | 521 (501–534) | 227 (224–232) | 6,924 (6,822–7,240) | 49.1% (48.0–49.2%) | 0% | 40,305 (39,922–40,390) |
-| After | 255 (254–272) | 473 (465–481) | 539 (519–555) | 217 (208–219) | 7,733 (7,216–7,813) | 40.6% (40.6–42.3%) | 0% | 37,005 (36,949–37,246) |
+| | Successful transfers/s | Requests/s | 409 rate | Conflicts per success | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|---|---|---|
+| Before | 115.4 (113.7–120.7) | 227 (224–232) | 49.1% (48.0–49.2%) | 5.77 (5.58–5.91) | 266 (259–266) | 448 (443–457) | 521 (501–534) |
+| After | 128.9 (120.3–130.2) | 217 (208–219) | 40.6% (40.6–42.3%) | 4.78 (4.77–5.13) | 255 (254–272) | 473 (465–481) | 539 (519–555) |
 
-The 409 rate and the conflict count moved outside their ranges. Transfers that went through rose 12%, but the slowest after run (7,216) is just below the fastest before run (7,240). p95 got worse and requests/s dropped, because fewer requests end in a quick 409. Conflicts come from `transfer_conflicts_total`, read with dotnet-counters.
+Errors (5xx and other 4xx) were 0% in every run. Conflicts come from `transfer_conflicts_total`, read with dotnet-counters, divided by the successful transfers of the same run.
+
+- The 409 rate and the conflicts per successful transfer dropped outside the run-to-run range.
+- Successful transfers per second rose 12% at the median, but the ranges overlap (the slowest after run, 120.3/s, is below the fastest before run, 120.7/s). It isn't a proven throughput gain.
+- p95 got 25 ms worse, outside the range. That's the trade-off. Total requests/s dropped too, because fewer requests end in a quick 409.
+- p50 and p99 stayed within the range.
 
 **History**: each iteration reads the first page of 50 entries of one history account and follows `nextCursor` for up to 4 more pages. 7 in 10 iterations are unfiltered, 2 in 10 filter on the last 30 days and 1 in 10 on `type=Deposit`.
 
@@ -51,7 +56,7 @@ The 409 rate and the conflict count moved outside their ranges. Transfers that w
 | Before | 8.7 (8.4–8.8) | 14.9 (14.4–15.2) | 19.5 (18.4–20.0) | 5,325 (5,256–5,481) | 0% |
 | After | 8.3 (8.3–8.4) | 14.3 (14.1–14.4) | 18.6 (18.2–18.9) | 5,533 (5,527–5,573) | 0% |
 
-The change doesn't touch history. The 4% between the phases shows how much two phases can differ on their own.
+The change doesn't touch history. p50, p95 and p99 overlap or touch the before range, but requests/s came out 46/s above it. With no code change on this path, that 4% shows how much two phases can differ on their own.
 
 ## What the evidence showed
 
@@ -84,9 +89,11 @@ There were 37,285 update-lock waits and 39,922 conflicts for 6,869 transfers tha
 
 **First-chance exceptions.** dotnet-counters showed about 721,000 `DbUpdateConcurrencyException` first-chance exceptions per hot run, 18.06 per conflict in all six hot runs. To find out why, I forced one real conflict in an integration test (outside the repo) and recorded each first-chance event with the method it came from. There were exactly 18: one throw in EF Core's batch code, 15 rethrows as the exception passes up through EF Core's async methods, and 2 in `OptimisticRetry`. Each conflict costs 18 exception dispatches, not one.
 
-## The change and why it helped
+## The change, what it did and why it's kept
 
 `TransferExecutor` now loads the two accounts with `SELECT * FROM [Accounts] WITH (READCOMMITTEDLOCK) WHERE [Id] IN (...)` through a parameterized `FromSql` (ADR 0013). The read waits for an uncommitted write to the same rows and then reads what that write committed, so its rowversion is current. It runs before SaveChanges opens the transaction, so nothing is held while it waits. The rowversion check, the bounded retry, the single transaction and the idempotency claim didn't change, and there's no schema change. A test checks that a transfer blocked behind another writer waits on this read with no open transaction and no exclusive lock, and then goes through with 0 conflicts. Before the change it waited on its `UPDATE` instead and conflicted once.
+
+On the hot account it cut the 409 rate from 49.1% to 40.6% and the conflicts per successful transfer from 5.77 to 4.78, both outside the run-to-run range. It didn't prove a throughput gain, and p95 got 25 ms worse. I kept it because each 409 is a request the client has to send again, and each conflict is wasted work in the API and SQL Server: a read, a batch that rolls back, and 18 exception dispatches.
 
 It helped less than I expected. After the change the hot run's waits were:
 
@@ -97,13 +104,15 @@ LCK_M_S                          34580    168332  26.7    4.87
 PREEMPTIVE_OS_FLUSHFILEBUFFERS   36528    154926  24.6    4.24
 ```
 
-When the writer commits, every read waiting on it wakes up at once, and they all read the same new version and race to update it. One wins and the others conflict. So there are fewer conflicts per transfer that goes through (4.8 instead of 5.8), but not few. The hot account is still limited by one commit at a time, and every commit waits for a log flush.
+A likely explanation, not a proven one: when a writer commits, the reads waiting on it are released together, read the same new version and race to update it again, so one wins and the others conflict. It's supported by `LCK_M_S` waits going from 1,685 to 34,580 in run 2 of each phase, about 4.8 per successful commit, the same as the conflicts per success. I didn't trace which reads conflicted with which.
 
 ## What wasn't tried
 
 - Making commits cheaper. Delayed durability would give up durability. Folding the idempotency claim into the transfer's transaction would end the 409 for a request with the same key that is still in progress, which is a rule.
 - Queueing writers on a hot account, for example a single writer per account. That's the real fix for a hot account (ADR 0003), but it turns every transfer into asynchronous work.
-- `UPDLOCK` or a single-statement balance update instead of the locking read (ADR 0013 has why).
+- Measuring how long the hot account's exclusive lock is held, from its `UPDATE` to the end of the commit, with an Extended Events session on its key. That would give the serial ceiling of one account in transfers per second. The data here can't give it: the client-side timings don't cover the commit, and the log flush waits can't be tied to one commit.
+- `UPDLOCK` held until the commit. It would serialize the writers instead of letting them conflict, but it makes the concurrency pessimistic (ADR 0003 and 0013 have why it lost).
+- A single-statement balance update instead of the locking read (ADR 0013).
 - Tuning `OptimisticRetry`'s 5 attempts or its backoff. That trades 409s for latency rather than removing work.
 - `OPTIMIZE_FOR_SEQUENTIAL_KEY` on the outbox: its latch waits were too small (see above).
 - Copying the transaction type onto ledger entries so `type` filters don't need the join. It's 2 ms on a CPU-bound endpoint, and it would mean a backfill of 2 million rows.
