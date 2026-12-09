@@ -16,6 +16,7 @@ public sealed class PayLedgerMetrics
     private readonly Counter<long> _transfers;
     private readonly Counter<long> _transferConflicts;
     private volatile PendingCounts? _outboxPending;
+    private volatile OverdueCount? _depositsOverdue;
 
     public PayLedgerMetrics(IMeterFactory meterFactory)
     {
@@ -31,6 +32,11 @@ public sealed class PayLedgerMetrics
             ObserveOutboxPending,
             "{item}",
             "Outbox messages not yet expanded and webhook deliveries still pending. A global count: aggregate instances with max.");
+        meter.CreateObservableGauge(
+            "deposits_pending_overdue",
+            ObserveDepositsOverdue,
+            "{deposit}",
+            "Pending deposits older than DepositRecovery:MinAge, which only the recovery worker can resolve. A global count: aggregate instances with max.");
     }
 
     public void TransferFinished(string outcome, int conflicts)
@@ -44,6 +50,9 @@ public sealed class PayLedgerMetrics
 
     // Null after a failed count, so the gauge reports nothing rather than a stale number.
     public void OutboxPendingCounted(PendingCounts? counts) => _outboxPending = counts;
+
+    // Null after a failed count, like outbox_pending.
+    public void DepositsOverdueCounted(long? count) => _depositsOverdue = count is { } value ? new OverdueCount(value) : null;
 
     // Runs on the exporter's thread, which can't wait for the database, so it reports the last count.
     private IEnumerable<Measurement<long>> ObserveOutboxPending()
@@ -59,4 +68,9 @@ public sealed class PayLedgerMetrics
             new(counts.Deliveries, new KeyValuePair<string, object?>(StageTag, DeliveryStage)),
         ];
     }
+
+    private IEnumerable<Measurement<long>> ObserveDepositsOverdue() =>
+        _depositsOverdue is { } overdue ? [new Measurement<long>(overdue.Value)] : [];
+
+    private sealed record OverdueCount(long Value);
 }
