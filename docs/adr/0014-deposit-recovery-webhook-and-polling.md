@@ -22,4 +22,4 @@ Webhooks only lost because they leave every lost webhook stuck. Polling only los
 
 - A charge that appears after its deposit failed never credits the account. The webhook is ignored with an error log, and the provider report lists it as a status mismatch. Fixing it is manual.
 - Each instance polls every minute. In Azure that keeps a serverless database awake, but so does the outbox's 1 second poll, so Step 10 has to set both.
-- The provider report only reports. It caps a window at 31 days, 10,000 charges and 200 direct lookups.
+- The provider report only reports. It caps a window at 31 days, 10,000 deposits, 10,000 charges and 200 direct lookups.
