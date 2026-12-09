@@ -53,6 +53,12 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - In WebAssembly the account page calls the Web app's own `/bff` endpoints with the session cookie, and the Web app calls the API with the token. Only the user's name and role reach the browser (ADR 0012).
 - The BFF answers an anonymous or expired call with a 401 ProblemDetails, never a redirect, and the page reloads into the login page. No BFF answer is cached.
 - CI runs the published web image and checks that it serves the WebAssembly runtime and the Client assembly.
+- Deposit recovery: a background worker looks up deposits still Pending after 5 minutes at the provider (`GET /charges?reference=`) and resolves them through the same code as the webhook, so a lost webhook no longer leaves a deposit Pending (ADR 0014).
+- A provider outage never fails a deposit. When the provider has no charge, a deposit without a charge id fails after 15 minutes, and one with a charge id stays Pending for a person to resolve.
+- From 5 minutes on, a same-key retry of a deposit returns its current state instead of calling the provider again, so no late charge of ours can race the worker.
+- Admin provider report: `GET /api/v1/reconciliation/provider?from=&to=` compares deposits with the provider's charges and lists charges missing on our side, deposits missing at the provider, and status, amount or currency mismatches. It only reports.
+- `deposits_pending_overdue` metric and one root `deposit recovery` span per worker run, with counts only.
+- FakeProvider: one charge per deposit id, lookups by reference and by time window, and `FAKEPROVIDER_WEBHOOK_DROP_RATE` to lose webhooks on purpose.
 - Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
 - Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. On a hot account it cut the 409 rate from 49% to 41%, with no proven throughput gain and p95 25 ms worse. Uncontended transfers may be slightly slower, though that isn't proven (ADR 0013, [performance](docs/performance.md)).
 
@@ -69,6 +75,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 8, dashboard: a Blazor app for accounts, history, transfers and reconciliation.
 - [x] Step 8b, WebAssembly history page: the account page runs as InteractiveAuto and calls a backend-for-frontend in WebAssembly.
 - [x] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
+- [x] Deposit recovery, between Step 9 and 10: a worker that resolves Pending deposits and an Admin report against the provider's charges.
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
 
@@ -130,7 +137,7 @@ curl -s -X POST http://localhost:8080/api/v1/deposits \
 curl -s http://localhost:8080/api/v1/deposits/<deposit id> -H "Authorization: Bearer $TOKEN"
 ```
 
-A deposit answers 202 with status `Pending`. About 2 seconds later FakeProvider calls the webhook, and the GET shows `Succeeded`, or `Failed` for the 10% of charges it declines. Set `FAKEPROVIDER_FAILURE_RATE=1` in `.env` to see the 503 when the provider is down.
+A deposit answers 202 with status `Pending`. About 2 seconds later FakeProvider calls the webhook, and the GET shows `Succeeded`, or `Failed` for the 10% of charges it declines. Set `FAKEPROVIDER_FAILURE_RATE=1` in `.env` to see the 503 when the provider is down. Set `FAKEPROVIDER_WEBHOOK_DROP_RATE=1` to lose the webhook: the deposit stays Pending until the recovery worker resolves it, 5 to 6 minutes after it was made.
 
 ```bash
 curl -s "http://localhost:8080/api/v1/accounts/<your account id>/history?limit=20&type=Transfer&from=2026-12-01" \
@@ -204,6 +211,7 @@ In **Metrics**, pick `payledger-api` and the `PayLedger.Api` meter:
 - `transfers_total`, split by `outcome` (succeeded, insufficient_funds, conflict and so on). Idempotent replays aren't counted.
 - `transfer_conflicts_total`: concurrency conflicts that a transfer retried or gave up on. Send a few transfers from one account at once to see it move.
 - `outbox_pending`, split by `stage` (`message` and `delivery`). Set `FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE=1` to watch deliveries pile up. Each instance counts the whole database every 15 seconds, so aggregate instances with max, not sum.
+- `deposits_pending_overdue`: Pending deposits older than 5 minutes, which only the recovery worker can resolve. It's counted after every worker run, once a minute, so aggregate instances with max as well.
 
 Telemetry never includes request or response bodies, headers, SQL parameters, Idempotency-Keys, passwords or subscriber URL paths. Outside compose nothing is exported unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 
