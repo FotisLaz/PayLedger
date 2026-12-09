@@ -435,6 +435,41 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         Assert.Equal(2, peak);
     }
 
+    // One deposit that throws while it's applied must not hold up the rest of its batch.
+    [Fact]
+    public async Task Deposit_that_fails_to_apply_leaves_the_rest_of_its_batch_to_resolve()
+    {
+        using var provider = AcceptingProvider();
+        await using var host = factory.WithProvider(provider);
+        var (alice, _, _) = await ArrangeAsync(host);
+        using var _ = alice;
+        var deposits = new List<(Guid Account, Guid Deposit)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var account = await alice.CreateAccountAsync($"Batch {i}");
+            var deposit = await alice.CreateDepositAsync(account.Id, 10_00);
+            TestLookups.Know(provider, TestLookups.Charge(deposit.Id, "succeeded", 10_00));
+            deposits.Add((account.Id, deposit.Id));
+        }
+
+        var failing = new FailingDepositLoad([.. deposits.Select(d => d.Deposit)]);
+        await using var worker = host.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(failing))));
+        factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
+
+        var report = await worker.Services.GetRequiredService<DepositRecoveryWorker>().RunOnceAsync(_ct);
+
+        var broken = Assert.NotNull(failing.FailedDeposit);
+        foreach (var (account, deposit) in deposits.Where(d => d.Deposit != broken))
+        {
+            Assert.Equal(DepositStatus.Succeeded, (await host.DepositAsync(deposit)).Status);
+            Assert.Equal((10_00, 10_00, 1), await host.LedgerOfAsync(account));
+        }
+
+        Assert.Equal(DepositStatus.Pending, (await host.DepositAsync(broken)).Status);
+        Assert.NotNull(report);
+    }
+
     [Fact]
     public async Task Recovery_run_with_the_database_unreachable_logs_an_error_without_sql_server_text()
     {
