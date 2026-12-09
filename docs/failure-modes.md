@@ -55,7 +55,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What the system does:**
 - The standard resilience handler cancels the attempt and retries up to 3 times with exponential backoff and jitter. Every attempt sends the deposit id as the provider's Idempotency-Key, so if the slow attempt did create a charge, the retry gets that same charge back.
 - If every attempt times out, the deposit stays Pending with no charge id. The API releases the idempotency claim and returns 503 `provider-unavailable` with `Retry-After: 5`.
-- A retry with the same Idempotency-Key finds the same deposit and calls the provider again with the same key. If a charge was created after all, its webhook still resolves the deposit, because webhooks match on our deposit id and not on the charge id.
+- A retry with the same Idempotency-Key finds the same deposit and, while the deposit is younger than 5 minutes, calls the provider again with the same key. After that the recovery worker owns it and the retry gets the deposit's current state (see "Provider has no charge for a deposit"). If a charge was created after all, its webhook still resolves the deposit, because webhooks match on our deposit id and not on the charge id.
 - Startup fails unless the provider's total timeout is shorter than the 30 second idempotency lease, so a retry can't take over a claim while the first request is still waiting for the provider.
 
 **Tests:** `ProviderResilienceTests.Slow_provider_times_out_and_the_deposit_stays_pending`, `Retry_after_an_outage_reuses_the_deposit_and_sends_the_same_provider_key`, `Webhook_that_arrives_before_the_provider_responds_still_completes_the_deposit_once`.
@@ -69,17 +69,49 @@ What the system does when a dependency or a client misbehaves, and the test that
 - An outage never marks a deposit Failed. A timed-out attempt may have created the charge, and a Failed deposit would ignore the later `charge.succeeded`, so the customer would pay without being credited. The deposit stays Pending, and the API returns 503 `provider-unavailable` and releases the claim.
 - Only a final 4xx other than 408 and 429 marks the deposit Failed. That returns 422 `deposit-rejected`, which is stored under the key.
 - A retry whose key already belongs to a deposit with a different account, amount or currency gets 422 `idempotency-key-reuse`, and the provider isn't called.
-- A retry whose deposit has meanwhile been resolved by a webhook gets 202 with the current state, and the provider isn't called.
+- A retry whose deposit has meanwhile been resolved by a webhook or the recovery worker gets 202 with the current state, and the provider isn't called.
+- If the client never retries, the deposit isn't stuck: the recovery worker asks the provider about it once it's 5 minutes old. See the three sections below.
 
-**Tests:** `ProviderResilienceTests.Provider_503_is_retried_with_the_same_key_and_the_deposit_is_accepted`, `Provider_that_keeps_answering_429_gives_503_and_the_deposit_stays_pending`, `Open_circuit_fails_fast_without_calling_the_provider`, `Provider_rejection_marks_the_deposit_failed_and_returns_422`, `Retry_with_a_different_amount_after_an_outage_returns_422_without_calling_the_provider`, `Retry_that_finds_a_finished_deposit_returns_202_with_its_state_without_calling_the_provider`.
+**Tests:** `ProviderResilienceTests.Provider_503_is_retried_with_the_same_key_and_the_deposit_is_accepted`, `Provider_that_keeps_answering_429_gives_503_and_the_deposit_stays_pending`, `Open_circuit_fails_fast_without_calling_the_provider`, `Provider_rejection_marks_the_deposit_failed_and_returns_422`, `Retry_with_a_different_amount_after_an_outage_returns_422_without_calling_the_provider`, `Retry_that_finds_a_finished_deposit_returns_202_with_its_state_without_calling_the_provider`, `DepositRecoveryRetryTests.Retry_just_under_the_minimum_age_still_calls_the_provider_with_the_same_key`, `Retry_after_the_worker_succeeded_the_deposit_returns_its_final_state_without_calling_the_provider`.
 
-## Known gap: a deposit stuck in Pending with no charge
+## Webhook never arrives
 
-**What fails:** the provider is down, the API answers 503, and the client never retries.
+**What fails:** a charge exists, but its webhook never gets through. The provider gave up after its retries, dropped it, or restarted and lost its queue. Or we answered every delivery with 401 (a wrong secret), 400, 503 (busy) or 500 (database down), and the provider stopped trying.
 
-**What the system does:** the deposit stays Pending with no charge id. No money moves: there are no ledger entries, and no charge exists unless one of the timed-out attempts created it, in which case its webhook still completes the deposit. Nothing in PayLedger resubmits it. A sweeper that finds Pending deposits older than a few minutes and calls the provider again, with the deposit id as the key, would close this gap. I haven't built it.
+**What the system does:**
+- The deposit stays Pending. Once it's 5 minutes old (`DepositRecovery:MinAge`), the recovery worker claims it, 20 at a time with `UPDLOCK, READPAST` and a 3 minute lease, and asks the provider with `GET /charges?reference=<deposit id>`, at most 4 lookups at a time.
+- `succeeded` or `failed` is applied through the same `DepositResolver` as the webhook: deposit, entries, balances and outbox event in one transaction. `pending` is checked again after 30 to 60 seconds, doubling up to 1 hour.
+- If the webhook arrives at the same moment, both read the deposit as Pending. The second save conflicts on the deposit's rowversion, reloads, finds it finished and changes nothing. Money moves once.
+- A webhook that was ignored because its amount, currency or charge id didn't match stays ignored. The worker checks the same fields, leaves the deposit Pending and logs an error.
+- In compose with `FAKEPROVIDER_WEBHOOK_DROP_RATE=1`, a 1 minute MinAge and a 10 second poll, the deposit turned Succeeded 69 seconds after it was made.
 
-**Tests:** the Pending state is checked by `Provider_that_keeps_answering_429_gives_503_and_the_deposit_stays_pending` and `Slow_provider_times_out_and_the_deposit_stays_pending`. There is no sweeper, so nothing tests one.
+**Tests:** `DepositRecoveryTests.Deposit_whose_webhook_was_lost_is_succeeded_by_the_recovery_worker` (it failed against a worker that did nothing), `Deposit_the_provider_reports_failed_is_marked_failed`, `Deposit_the_provider_reports_pending_is_checked_again_after_the_backoff`, `Worker_that_loses_the_race_to_a_webhook_credits_nothing`, `Webhook_that_loses_the_race_to_the_worker_credits_nothing`, `Webhooks_and_the_worker_racing_on_10_deposits_credit_each_once`, `Two_workers_running_at_once_check_each_deposit_once`, `Second_worker_claims_other_deposits_while_a_claim_is_held_open`, `Worker_runs_at_most_the_configured_number_of_lookups_at_once`.
+
+## Provider down during recovery
+
+**What fails:** while the worker or the Admin provider report asks about charges, the provider refuses connections, times out, answers anything but 2xx (404 too), sends a list we can't read, or the circuit breaker is open.
+
+**What the system does:**
+- The lookup counts as unavailable. The deposit stays Pending at any age, never Failed, and is checked again with the backoff above.
+- Only an empty list means "no charge". A 404 is unavailable, because a wrong base URL or path answers 404 as well.
+- Lookups use the same typed client and resilience handler as the POST, so they share its timeouts and circuit breaker.
+- A run that fails on the database is logged with the exception type and SQL error number only, and the next run is a minute later.
+- The provider report answers 503 `provider-unavailable` and reports nothing, because it can't tell missing from unknown.
+- In compose with FakeProvider at failure rate 1, a deposit that got a 503 was still Pending 2 minutes 40 seconds after it was made, past the 2 minute grace period of that run. After FakeProvider came back, the next check failed it as below.
+
+**Tests:** `DepositRecoveryTests.Provider_down_leaves_the_deposit_pending_and_never_failed` (503, 404 and a timeout, past the grace period), `ProviderLookupTests.Lookup_answered_with_an_error_status_is_unavailable_not_not_found`, `Lookup_with_an_answer_we_cannot_trust_is_unavailable`, `DepositRecoveryTests.Recovery_run_with_the_database_unreachable_logs_an_error_without_sql_server_text`, `ProviderReconciliationTests.Report_returns_503_when_the_provider_is_down`.
+
+## Provider has no charge for a deposit
+
+**What fails:** the provider answers the lookup with an empty list.
+
+**What the system does:**
+- No charge id: the provider never accepted a charge, so no money moved. The deposit stays Pending until it's 15 minutes old (`DepositRecovery:NotFoundGrace`) and then fails with `provider_charge_not_found` and a `deposit.failed` event.
+- From 5 minutes on, a same-key retry of the POST doesn't call the provider. It gets 202 with the deposit's current state, Failed after the worker failed it. Startup requires the grace period to be at least MinAge plus the provider's 15 second total timeout, so no POST of ours can still be in flight when the worker decides. A first request that completed replays its stored 202.
+- A charge id: the provider accepted this charge, so money may have moved. The deposit stays Pending, every check logs an error, and the checks back off to once an hour. It counts in `deposits_pending_overdue` and shows as `MissingAtProvider` in the Admin provider report. Resolving it is manual.
+- If the charge shows up after the deposit failed, from a provider acting on a request long after it timed out, its webhook gets 200, is ignored, logs an error and never credits the account. The provider report lists it as a status mismatch.
+
+**Tests:** `DepositRecoveryTests.Unknown_deposit_stays_pending_within_the_grace_period`, `Unknown_deposit_without_a_charge_id_is_failed_after_the_grace_period`, `Unknown_deposit_with_a_charge_id_stays_pending_past_the_grace_period`, `Late_charge_after_a_not_found_failure_never_credits`, `DepositRecoveryRetryTests.Retry_for_a_pending_deposit_older_than_the_minimum_age_returns_its_state_without_calling_the_provider` and `Retry_while_the_worker_holds_the_claim_does_not_call_the_provider` (both failed against the old executor), `Retry_after_the_worker_failed_the_deposit_returns_its_final_state_without_calling_the_provider`, `Replay_of_a_completed_first_request_after_recovery_returns_the_stored_response_without_calling_the_provider`, `ProviderReconciliationTests.Charge_that_appears_after_a_not_found_failure_is_a_status_mismatch`, `Deposit_the_provider_does_not_know_is_missing_at_the_provider`.
 
 ## Webhook arrives twice
 
@@ -109,7 +141,7 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** a `charge.failed` arrives after `charge.succeeded` for the same deposit, or an event's amount, currency or charge id doesn't match the deposit.
 
-**What the system does:** only a Pending deposit can change. The event is recorded as processed and ignored with a 200, so the provider stops sending it. Mismatches are logged as errors. A charge id only counts as a mismatch when both the deposit and the event have one. A deposit that never got the provider's HTTP response takes the charge id from the event.
+**What the system does:** only a Pending deposit can change. The event is recorded as processed and ignored with a 200, so the provider stops sending it. Mismatches are logged as errors, and so is a `charge.succeeded` for a Failed deposit, because the customer may have paid without being credited. A charge id only counts as a mismatch when both the deposit and the event have one. A deposit that never got the provider's HTTP response takes the charge id from the event.
 
 **Tests:** `ProviderWebhookTests.Late_event_for_a_finished_deposit_is_ignored`, `Webhook_with_a_different_charge_id_is_ignored`, `Webhook_with_a_different_amount_is_ignored`, `Webhook_for_a_deposit_without_a_charge_id_attaches_the_event_charge_and_resolves_it`.
 
