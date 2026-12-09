@@ -10,6 +10,9 @@ public sealed class Deposit
     public const int MaxChargeIdLength = 100;
     public const int MaxFailureReasonLength = 200;
 
+    // The provider answered our lookup and has no charge for this deposit, which never got a charge id.
+    public const string ChargeNotFoundReason = "provider_charge_not_found";
+
     private Deposit()
     {
         IdempotencyKey = null!;
@@ -26,6 +29,7 @@ public sealed class Deposit
         Currency = amount.Currency;
         Status = DepositStatus.Pending;
         CreatedAt = createdAt;
+        NextCheckAt = createdAt;
     }
 
     public Guid Id { get; private set; }
@@ -52,6 +56,13 @@ public sealed class Deposit
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? CompletedAt { get; private set; }
+
+    // When the recovery worker may next ask the provider about this deposit, if it is still Pending. It starts at
+    // CreatedAt; the worker also waits until the deposit is old enough. The worker's claim moves it to the end of its
+    // lease and counts RecoveryChecks in SQL.
+    public DateTimeOffset NextCheckAt { get; private set; }
+
+    public int RecoveryChecks { get; private set; }
 
     public Money Money => new(Amount, Currency);
 
@@ -133,6 +144,14 @@ public sealed class Deposit
         FailureReason = reason.Length <= MaxFailureReasonLength ? reason : reason[..MaxFailureReasonLength];
         Status = DepositStatus.Failed;
         CompletedAt = UtcClock.Now(timeProvider);
+    }
+
+    public void ScheduleRecheck(TimeSpan delay, TimeProvider timeProvider)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(delay, TimeSpan.Zero);
+        EnsurePending();
+
+        NextCheckAt = UtcClock.Now(timeProvider) + delay;
     }
 
     private void EnsurePending()

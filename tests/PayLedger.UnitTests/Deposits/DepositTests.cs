@@ -193,5 +193,39 @@ public class DepositTests
         Assert.False(deposit.Matches(Guid.CreateVersion7(), new Money(25_00, Eur)));
     }
 
+    [Fact]
+    public void New_deposit_can_be_checked_by_recovery_from_its_creation()
+    {
+        var deposit = Request(25_00);
+
+        Assert.Equal(deposit.CreatedAt, deposit.NextCheckAt);
+        Assert.Equal(0, deposit.RecoveryChecks);
+    }
+
+    [Fact]
+    public void Recheck_moves_the_next_check_forward_from_now()
+    {
+        var deposit = Request(25_00);
+
+        deposit.ScheduleRecheck(TimeSpan.FromMinutes(2), _time);
+
+        Assert.Equal(FixedTimeProvider.DefaultNow.AddMinutes(2), deposit.NextCheckAt);
+    }
+
+    [Fact]
+    public void Finished_deposit_cannot_be_rechecked()
+    {
+        var deposit = Request(25_00);
+        deposit.Fail(Deposit.ChargeNotFoundReason, _time);
+
+        Assert.Throws<DepositStateException>(() => deposit.ScheduleRecheck(TimeSpan.FromMinutes(1), _time));
+    }
+
+    [Fact]
+    public void Recheck_needs_a_positive_delay()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Request(25_00).ScheduleRecheck(TimeSpan.Zero, _time));
+    }
+
     private Deposit Request(long amount) => Deposit.Request(_account, new Money(amount, Eur), Requester, Key, _time);
 }

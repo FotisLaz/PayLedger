@@ -12,6 +12,10 @@ internal sealed class DepositConfiguration : IEntityTypeConfiguration<Deposit>
 {
     public const string RowVersion = "RowVersion";
 
+    // A literal, never a parameter, so the recovery claim and the overdue count can match the filtered index.
+    public const string PendingFilter = "[Status] = 'Pending'";
+    public const string RecoveryIndex = "IX_Deposits_Recovery";
+
     public void Configure(EntityTypeBuilder<Deposit> builder)
     {
         builder.ToTable("Deposits", t => t.HasCheckConstraint("CK_Deposits_Amount_Positive", "[Amount] > 0"));
@@ -25,11 +29,23 @@ internal sealed class DepositConfiguration : IEntityTypeConfiguration<Deposit>
         builder.Property(d => d.FailureReason).HasMaxLength(Deposit.MaxFailureReasonLength);
         builder.Property(d => d.CreatedAt).HasPrecision(7);
         builder.Property(d => d.CompletedAt).HasPrecision(7);
+        builder.Property(d => d.NextCheckAt).HasPrecision(7);
         builder.Ignore(d => d.Money);
 
         // A retried request with the same Idempotency-Key finds this deposit instead of creating a second one.
         builder.HasIndex(d => new { d.RequestedBy, d.IdempotencyKey }).IsUnique();
         builder.HasIndex(d => d.ProviderChargeId).IsUnique().HasFilter("[ProviderChargeId] IS NOT NULL");
+
+        // Only Pending deposits are in it, so the recovery claim and the overdue count seek a structure as small as the
+        // backlog. It holds every column they read, or the optimizer scans the table instead (postmortem 2026-12-05).
+        builder.HasIndex(d => d.NextCheckAt)
+            .HasFilter(PendingFilter)
+            .IncludeProperties(d => new { d.CreatedAt, d.RecoveryChecks })
+            .HasDatabaseName(RecoveryIndex);
+
+        // The provider report reads a window of deposits by creation time.
+        builder.HasIndex(d => d.CreatedAt)
+            .IncludeProperties(d => new { d.Amount, d.Currency, d.Status, d.ProviderChargeId });
 
         builder.HasOne<Account>().WithMany().HasForeignKey(d => d.AccountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(d => d.RequestedBy).OnDelete(DeleteBehavior.Restrict);
