@@ -132,5 +132,13 @@ public static class DependencyInjection
                 o => o.TotalRequestTimeout.Timeout < IdempotencyRecord.Lease,
                 $"The provider's total request timeout must be shorter than the {IdempotencyRecord.Lease.TotalSeconds:0} second idempotency lease.")
             .ValidateOnStart();
+
+        services.AddOptions<DepositRecoveryOptions>()
+            .BindConfiguration(DepositRecoveryOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<DepositRecoveryOptions>>(sp => new DepositRecoveryOptionsValidator(
+            sp.GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>(), resilience.PipelineName));
+        services.AddScoped<DepositRecoveryStore>();
     }
 }

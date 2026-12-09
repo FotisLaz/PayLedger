@@ -52,6 +52,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Tests run reconciliation themselves through ReconciliationJob.RunOnceAsync.
         builder.UseSetting("Reconciliation:Enabled", "false");
 
+        // Tests run deposit recovery themselves through DepositRecoveryWorker.RunOnceAsync and move TestClock past
+        // MinAge (5 minutes) and NotFoundGrace (15 minutes) instead of waiting.
+        builder.UseSetting("DepositRecovery:Enabled", "false");
+
         // Tests run the dispatcher themselves through OutboxDispatcher.RunOnceAsync and move TestClock past each
         // backoff instead of waiting. Test subscribers are WireMock servers on localhost, so only localhost is
         // allowlisted; 127.0.0.1 stays blocked, which the private address tests rely on.
@@ -111,4 +115,11 @@ public sealed class LargeOutboxCollection : ICollectionFixture<ApiFactory>
 public sealed class ReconciliationCollection : ICollectionFixture<ApiFactory>
 {
     public const string Name = "Reconciliation";
+}
+
+// The recovery worker claims every due Pending deposit in its database, so its tests get a database of their own.
+[CollectionDefinition(Name)]
+public sealed class DepositRecoveryCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "DepositRecovery";
 }

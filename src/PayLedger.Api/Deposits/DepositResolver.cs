@@ -76,4 +76,18 @@ public sealed class DepositResolver(
                 return DepositResolution.StillPending;
         }
     }
+
+    // For a deposit the provider has no charge for, past the grace period. One with a charge id never gets here: the
+    // provider accepted that charge, so money may have moved.
+    public void FailUncharged(Deposit deposit)
+    {
+        ArgumentNullException.ThrowIfNull(deposit);
+        if (deposit.ProviderChargeId is not null)
+        {
+            throw new DepositStateException($"Deposit {deposit.Id} has charge {deposit.ProviderChargeId}, so it can't fail as uncharged.");
+        }
+
+        deposit.Fail(Deposit.ChargeNotFoundReason, timeProvider);
+        outbox.Enqueue(WebhookEventTypes.DepositFailed, DepositDto.From(deposit));
+    }
 }
