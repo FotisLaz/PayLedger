@@ -19,8 +19,11 @@ public static class TestLookups
         new($"ch_{depositId}", depositId.ToString(), amount, currency, status, failureReason);
 
     // Every lookup answers an empty list: the provider knows no charge.
-    public static void KnowNoCharges(WireMockServer server) =>
-        server.Given(Lookups()).AtPriority(CatchAllPriority).RespondWith(List([], hasMore: false));
+    public static void KnowNoCharges(WireMockServer server, TimeSpan? delay = null)
+    {
+        var response = List([], hasMore: false);
+        server.Given(Lookups()).AtPriority(CatchAllPriority).RespondWith(delay is { } d ? response.WithDelay(d) : response);
+    }
 
     public static void AnswerLookups(WireMockServer server, int statusCode, TimeSpan? delay = null)
     {
