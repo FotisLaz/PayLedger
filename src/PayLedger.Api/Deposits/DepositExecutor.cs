@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 using PayLedger.Api.Concurrency;
 using PayLedger.Core.Deposits;
@@ -16,13 +17,16 @@ namespace PayLedger.Api.Deposits;
 // Commit 1 stores the deposit as Pending. Then the provider is called with the deposit id as its Idempotency-Key.
 // Commit 2 records the provider's answer and completes the idempotency claim. When the provider's answer is unknown,
 // the deposit stays Pending and the claim is released, so a retry with the same key finds the same deposit and sends
-// the provider the same key again.
+// the provider the same key again, as long as the deposit is younger than DepositRecovery:MinAge. From then on the
+// recovery worker owns it: a retry gets its current state, and only the worker asks the provider about it. That way no
+// POST of ours can still be in flight when the worker decides the provider has no charge.
 public sealed class DepositExecutor(
     PayLedgerDbContext db,
     IdempotencyStore idempotency,
     OutboxWriter outbox,
     OptimisticRetry retry,
     ProviderClient provider,
+    IOptions<DepositRecoveryOptions> recovery,
     TimeProvider timeProvider,
     ILogger<DepositExecutor> logger)
 {
@@ -48,7 +52,7 @@ public sealed class DepositExecutor(
             }
 
             ChargeOutcome? charge = null;
-            if (deposit.Status == DepositStatus.Pending && deposit.ProviderChargeId is null)
+            if (deposit.Status == DepositStatus.Pending && deposit.ProviderChargeId is null && !OwnedByRecovery(deposit))
             {
                 charge = await provider.CreateChargeAsync(deposit.Id, deposit.Money, cancellationToken);
                 if (charge is ChargeOutcome.Unavailable)
@@ -93,6 +97,8 @@ public sealed class DepositExecutor(
                 ?? throw new InvalidOperationException($"Deposit for key {command.IdempotencyKey} was created and then disappeared.");
         }
     }
+
+    private bool OwnedByRecovery(Deposit deposit) => timeProvider.GetUtcNow() - deposit.CreatedAt >= recovery.Value.MinAge;
 
     private Task<Deposit?> FindAsync(DepositCommand command, CancellationToken cancellationToken) =>
         db.Deposits.AsNoTracking()
