@@ -36,6 +36,7 @@ builder.Services.AddPayLedgerRateLimiting();
 builder.Services.AddScoped<OptimisticRetry>();
 builder.Services.AddScoped<TransferExecutor>();
 builder.Services.AddScoped<DepositExecutor>();
+builder.Services.AddScoped<DepositResolver>();
 builder.Services.AddScoped<DepositWebhookProcessor>();
 builder.Services.AddReconciliationJob();
 builder.Services.AddOutboxDispatcher();

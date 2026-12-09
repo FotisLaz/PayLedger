@@ -2,10 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using PayLedger.Api.Concurrency;
 using PayLedger.Core.Deposits;
-using PayLedger.Core.Outbox;
 using PayLedger.Infrastructure.Accounts;
-using PayLedger.Infrastructure.Deposits;
-using PayLedger.Infrastructure.Outbox;
 using PayLedger.Infrastructure.Persistence;
 using PayLedger.Infrastructure.Provider;
 
@@ -16,7 +13,7 @@ namespace PayLedger.Api.Deposits;
 public sealed class DepositWebhookProcessor(
     PayLedgerDbContext db,
     SettlementAccounts settlements,
-    OutboxWriter outbox,
+    DepositResolver resolver,
     OptimisticRetry retry,
     TimeProvider timeProvider,
     ILogger<DepositWebhookProcessor> logger)
@@ -55,8 +52,15 @@ public sealed class DepositWebhookProcessor(
                     db.ProcessedWebhookEvents.Add(ProcessedWebhookEvent.Record(eventId, depositId, timeProvider));
                     await db.SaveChangesAsync(ct);
 
+                    if (ToCharge(webhookEvent) is not { } charge)
+                    {
+                        logger.LogWarning("Ignoring event {EventId} of unknown type {Type}", eventId, webhookEvent.Type);
+                        return WebhookResult.Ignored;
+                    }
+
                     var deposit = await db.Deposits.SingleAsync(d => d.Id == depositId, ct);
-                    return await ApplyAsync(deposit, webhookEvent, settlementId, ct);
+                    var resolution = await resolver.ApplyAsync(deposit, charge, settlementId, $"{webhookEvent.Type} event {eventId}", ct);
+                    return resolution == DepositResolution.Applied ? WebhookResult.Applied : WebhookResult.Ignored;
                 },
                 cancellationToken);
 
@@ -69,47 +73,17 @@ public sealed class DepositWebhookProcessor(
         }
     }
 
-    private async Task<WebhookResult> ApplyAsync(
-        Deposit deposit, ProviderWebhookEvent webhookEvent, Guid settlementId, CancellationToken cancellationToken)
+    private static ProviderCharge? ToCharge(ProviderWebhookEvent webhookEvent)
     {
-        if (deposit.Status != DepositStatus.Pending)
+        ProviderChargeStatus? status = webhookEvent.Type switch
         {
-            logger.LogInformation(
-                "Ignoring {Type} event {EventId}: deposit {DepositId} is already {Status}", webhookEvent.Type, webhookEvent.Id, deposit.Id, deposit.Status);
-            return WebhookResult.Ignored;
-        }
+            ProviderWebhookEvent.ChargeSucceeded => ProviderChargeStatus.Succeeded,
+            ProviderWebhookEvent.ChargeFailed => ProviderChargeStatus.Failed,
+            _ => null,
+        };
 
-        if (webhookEvent.Amount != deposit.Amount
-            || webhookEvent.Currency != deposit.Currency.Code
-            || (deposit.ProviderChargeId is { } chargeId && chargeId != webhookEvent.ChargeId))
-        {
-            logger.LogError(
-                "Ignoring event {EventId}: it doesn't match deposit {DepositId} (charge {EventCharge} {EventAmount} {EventCurrency})",
-                webhookEvent.Id, deposit.Id, webhookEvent.ChargeId, webhookEvent.Amount, webhookEvent.Currency);
-            return WebhookResult.Ignored;
-        }
-
-        switch (webhookEvent.Type)
-        {
-            case ProviderWebhookEvent.ChargeSucceeded:
-                deposit.AttachCharge(webhookEvent.ChargeId!);
-                var accounts = await db.Accounts
-                    .Where(a => a.Id == deposit.AccountId || a.Id == settlementId)
-                    .ToListAsync(cancellationToken);
-                db.LedgerTransactions.Add(deposit.Succeed(
-                    accounts.Single(a => a.Id == deposit.AccountId), accounts.Single(a => a.Id == settlementId), timeProvider));
-                outbox.Enqueue(WebhookEventTypes.DepositSucceeded, DepositDto.From(deposit));
-                return WebhookResult.Applied;
-
-            case ProviderWebhookEvent.ChargeFailed:
-                deposit.AttachCharge(webhookEvent.ChargeId!);
-                deposit.Fail(string.IsNullOrWhiteSpace(webhookEvent.FailureReason) ? "charge_failed" : webhookEvent.FailureReason, timeProvider);
-                outbox.Enqueue(WebhookEventTypes.DepositFailed, DepositDto.From(deposit));
-                return WebhookResult.Applied;
-
-            default:
-                logger.LogWarning("Ignoring event {EventId} of unknown type {Type}", webhookEvent.Id, webhookEvent.Type);
-                return WebhookResult.Ignored;
-        }
+        return status is { } s
+            ? new ProviderCharge(webhookEvent.ChargeId!, webhookEvent.Reference!, webhookEvent.Amount, webhookEvent.Currency!, s, webhookEvent.FailureReason)
+            : null;
     }
 }
