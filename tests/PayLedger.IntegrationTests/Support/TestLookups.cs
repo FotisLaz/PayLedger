@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using WireMock.Matchers;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
@@ -41,6 +42,31 @@ public static class TestLookups
     public static void AnswerLookupWith(WireMockServer server, string reference, string body) =>
         server.Given(Lookups().WithParam("reference", reference)).AtPriority(1)
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody(body));
+
+    // The window listing, in pages chained by startingAfter. Lookups by reference still go to their own stubs.
+    public static void ListCharges(WireMockServer server, IReadOnlyList<TestCharge> charges, int pageSize = 100)
+    {
+        var pages = charges.Chunk(pageSize).ToList();
+        if (pages.Count == 0)
+        {
+            pages.Add([]);
+        }
+
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var request = Lookups().WithParam("createdFrom", MatchBehaviour.AcceptOnMatch);
+            if (i > 0)
+            {
+                request = request.WithParam("startingAfter", pages[i - 1][^1].Id);
+            }
+
+            server.Given(request).AtPriority(i == 0 ? 50 : 10).RespondWith(List(pages[i], hasMore: i < pages.Count - 1));
+        }
+    }
+
+    public static void AnswerListings(WireMockServer server, int statusCode) =>
+        server.Given(Lookups().WithParam("createdFrom", MatchBehaviour.AcceptOnMatch)).AtPriority(50)
+            .RespondWith(Response.Create().WithStatusCode(statusCode));
 
     public static IReadOnlyList<string> LookedUpReferences(this WireMockServer server) =>
         [.. server.LogEntries
