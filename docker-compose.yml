@@ -60,6 +60,7 @@ services:
       FakeProvider__DeclineRate: ${FAKEPROVIDER_DECLINE_RATE:-0.1}
       FakeProvider__Latency: ${FAKEPROVIDER_LATENCY:-00:00:00.200}
       FakeProvider__WebhookDelay: ${FAKEPROVIDER_WEBHOOK_DELAY:-00:00:02}
+      FakeProvider__WebhookDropRate: ${FAKEPROVIDER_WEBHOOK_DROP_RATE:-0}
       Subscriber__Secret: ${WEBHOOK_SUBSCRIBER_SECRET:?Set WEBHOOK_SUBSCRIBER_SECRET in .env}
       Subscriber__FailureRate: ${FAKEPROVIDER_SUBSCRIBER_FAILURE_RATE:-0}
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://aspire-dashboard:18889"
