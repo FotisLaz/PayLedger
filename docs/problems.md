@@ -20,4 +20,6 @@ Status 422. The card provider gave a final no to the charge, meaning a 4xx other
 
 ## provider-unavailable
 
-Status 503 with `Retry-After`. The card provider timed out, kept failing, or the circuit breaker is open. The deposit stays Pending and no money moved. This response isn't stored. Retry with the same Idempotency-Key: the API asks the provider again for the same deposit with the same provider key, so the card can't be charged twice.
+Status 503 with `Retry-After`. The card provider timed out, kept failing, or the circuit breaker is open. The deposit stays Pending and no money moved. This response isn't stored. Retry with the same Idempotency-Key: the API asks the provider again for the same deposit with the same provider key, so the card can't be charged twice. A deposit older than 5 minutes is left to the recovery worker, so a retry then returns its current state without asking the provider.
+
+The Admin provider report (`GET /api/v1/reconciliation/provider`) answers 503 with this type too, without `Retry-After`, when the provider doesn't answer its listing or a lookup. It reports nothing then, because it can't tell a missing charge from an unknown one. Try again later.
