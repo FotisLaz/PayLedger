@@ -62,11 +62,18 @@ namespace PayLedger.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("LedgerTransactionId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset>("NextCheckAt")
+                        .HasPrecision(7)
+                        .HasColumnType("datetimeoffset(7)");
+
                     b.Property<string>("ProviderChargeId")
                         .HasMaxLength(100)
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)")
                         .UseCollation("Latin1_General_BIN2");
+
+                    b.Property<int>("RecoveryChecks")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("RequestedBy")
                         .HasColumnType("uniqueidentifier");
@@ -86,7 +93,17 @@ namespace PayLedger.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AccountId");
 
+                    b.HasIndex("CreatedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "Amount", "Currency", "Status", "ProviderChargeId" });
+
                     b.HasIndex("LedgerTransactionId");
+
+                    b.HasIndex("NextCheckAt")
+                        .HasDatabaseName("IX_Deposits_Recovery")
+                        .HasFilter("[Status] = 'Pending'");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("NextCheckAt"), new[] { "CreatedAt", "RecoveryChecks" });
 
                     b.HasIndex("ProviderChargeId")
                         .IsUnique()
