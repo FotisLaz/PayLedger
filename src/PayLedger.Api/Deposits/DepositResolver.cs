@@ -18,9 +18,6 @@ public sealed class DepositResolver(
     public async Task<DepositResolution> ApplyAsync(
         Deposit deposit, ProviderCharge charge, Guid settlementId, string source, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(deposit);
-        ArgumentNullException.ThrowIfNull(charge);
-
         if (deposit.Status != DepositStatus.Pending)
         {
             if (deposit.Status == DepositStatus.Failed && charge.Status == ProviderChargeStatus.Succeeded)
@@ -81,7 +78,6 @@ public sealed class DepositResolver(
     // provider accepted that charge, so money may have moved.
     public void FailUncharged(Deposit deposit)
     {
-        ArgumentNullException.ThrowIfNull(deposit);
         if (deposit.ProviderChargeId is not null)
         {
             throw new DepositStateException($"Deposit {deposit.Id} has charge {deposit.ProviderChargeId}, so it can't fail as uncharged.");
