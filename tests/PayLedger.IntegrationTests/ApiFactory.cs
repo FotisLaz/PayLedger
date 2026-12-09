@@ -130,3 +130,10 @@ public sealed class LargeDepositsCollection : ICollectionFixture<ApiFactory>
 {
     public const string Name = "LargeDeposits";
 }
+
+// The provider report reads every deposit in its window, so its tests get a database of their own.
+[CollectionDefinition(Name)]
+public sealed class ProviderReconciliationCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "ProviderReconciliation";
+}

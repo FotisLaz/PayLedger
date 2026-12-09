@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<AccountQueries>();
         services.AddScoped<HistoryQueries>();
         services.AddScoped<LedgerReconciler>();
+        services.AddScoped<ProviderReconciler>();
         services.AddScoped<UserQueries>();
         services.AddScoped<IdempotencyStore>();
         services.AddScoped<SettlementAccounts>();
