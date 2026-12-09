@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using PayLedger.Core.Deposits;
 using PayLedger.Core.Users;
 using PayLedger.Infrastructure.Persistence;
 
@@ -45,16 +46,27 @@ public static class LargeDeposits
     }
 
     // Pending deposits old enough for the worker, with no charge id, like ones whose POST got no answer.
-    public static async Task AddOldPendingAsync(this WebApplicationFactory<Program> host, Guid userId, Guid accountId, int count)
+    public static Task AddOldPendingAsync(this WebApplicationFactory<Program> host, Guid userId, Guid accountId, int count) =>
+        host.AddOldDepositsAsync(userId, accountId, count, DepositStatus.Pending);
+
+    // Ten minutes old unless an age is given, and without a charge id. Failed ones carry the reason the recovery
+    // worker gives them.
+    public static async Task AddOldDepositsAsync(
+        this WebApplicationFactory<Program> host, Guid userId, Guid accountId, int count, DepositStatus status, TimeSpan? age = null)
     {
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
-        var createdAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().AddMinutes(-10);
-        var prefix = $"pending-{Guid.NewGuid():N}-";
+        var createdAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() - (age ?? TimeSpan.FromMinutes(10));
+        var prefix = $"old-{Guid.NewGuid():N}-";
+        var statusText = status.ToString();
+        string? reason = status == DepositStatus.Failed ? Deposit.ChargeNotFoundReason : null;
+        DateTimeOffset? completedAt = status == DepositStatus.Pending ? null : createdAt;
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(2));
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO Deposits (Id, AccountId, RequestedBy, IdempotencyKey, Amount, Currency, Status, CreatedAt, NextCheckAt, RecoveryChecks)
-            SELECT NEWID(), {accountId}, {userId}, CONCAT({prefix}, n.i), 1000, 'EUR', 'Pending', {createdAt}, {createdAt}, 0
-            FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_objects) AS n;
+            INSERT INTO Deposits (Id, AccountId, RequestedBy, IdempotencyKey, Amount, Currency, Status, FailureReason, CreatedAt, CompletedAt, NextCheckAt, RecoveryChecks)
+            SELECT NEWID(), {accountId}, {userId}, CONCAT({prefix}, n.i), 1000, 'EUR', {statusText}, {reason}, {createdAt}, {completedAt}, {createdAt}, 0
+            FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i
+                  FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
             """, TestContext.Current.CancellationToken);
     }
 }

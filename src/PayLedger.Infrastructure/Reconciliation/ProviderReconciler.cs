@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,7 @@ namespace PayLedger.Infrastructure.Reconciliation;
 public sealed class ProviderReconciler(
     PayLedgerDbContext db, ProviderClient provider, IOptions<DepositRecoveryOptions> recovery, TimeProvider timeProvider)
 {
+    public const int MaxDeposits = 10_000;
     public const int MaxCharges = 10_000;
     public const int MaxProviderLookups = 200;
 
@@ -25,6 +27,13 @@ public sealed class ProviderReconciler(
 
     public async Task<ProviderReconciliationResult> RunAsync(DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
     {
+        // One more than the cap is read, to know the window holds too many without loading all of them.
+        var deposits = await DepositsAsync(d => d.CreatedAt >= from && d.CreatedAt < to, MaxDeposits + 1, cancellationToken);
+        if (deposits.Count > MaxDeposits)
+        {
+            return new ProviderReconciliationResult.TooLarge($"There are more than {MaxDeposits} deposits in this window. Narrow the window.");
+        }
+
         var charges = new List<ProviderCharge>();
         string? after = null;
         do
@@ -52,7 +61,6 @@ public sealed class ProviderReconciler(
         }
         while (after is not null);
 
-        var deposits = await DepositsAsync(d => d.CreatedAt >= from && d.CreatedAt < to, cancellationToken);
         var youngSince = timeProvider.GetUtcNow() - recovery.Value.MinAge;
         var report = new Builder();
 
@@ -146,7 +154,7 @@ public sealed class ProviderReconciler(
         var found = new Dictionary<string, OurDeposit>(StringComparer.Ordinal);
         foreach (var chunk in ids.Chunk(IdsPerQuery))
         {
-            foreach (var (reference, deposit) in await DepositsAsync(d => chunk.Contains(d.Id), cancellationToken))
+            foreach (var (reference, deposit) in await DepositsAsync(d => chunk.Contains(d.Id), chunk.Length, cancellationToken))
             {
                 found[reference] = deposit;
             }
@@ -156,10 +164,12 @@ public sealed class ProviderReconciler(
     }
 
     private async Task<Dictionary<string, OurDeposit>> DepositsAsync(
-        System.Linq.Expressions.Expression<Func<Deposit, bool>> filter, CancellationToken cancellationToken)
+        Expression<Func<Deposit, bool>> filter, int limit, CancellationToken cancellationToken)
     {
         var rows = await db.Deposits.AsNoTracking()
             .Where(filter)
+            .OrderBy(d => d.CreatedAt)
+            .Take(limit)
             .Select(d => new { d.Id, d.Amount, d.Currency, d.Status, d.ProviderChargeId, d.CreatedAt })
             .ToListAsync(cancellationToken);
         return rows

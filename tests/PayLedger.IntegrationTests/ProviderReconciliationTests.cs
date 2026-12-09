@@ -238,6 +238,26 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
         Assert.Empty(provider.LookedUpReferences());
     }
 
+    // Without the provider lookups the 200 cap doesn't apply, so only a cap on the deposit read stops this window.
+    [Fact]
+    public async Task Window_with_more_than_10000_deposits_returns_400()
+    {
+        using var provider = AcceptingProvider();
+        await using var host = factory.WithProvider(provider);
+        var (alice, user, account) = await ArrangeWithUserAsync(host);
+        using var _ = alice;
+        // Two days old, so no other test's deposits share the window.
+        var age = TimeSpan.FromDays(2);
+        await host.AddOldDepositsAsync(user.Id, account, ProviderReconciler.MaxDeposits + 1, DepositStatus.Failed, age);
+        TestLookups.ListCharges(provider, []);
+        using var admin = await AdminAsync(host);
+
+        var at = factory.Clock.GetUtcNow() - age;
+        var response = await admin.GetAsync(Window(at.AddMinutes(-1), at.AddMinutes(1)), _ct);
+
+        await AssertValidationAsync(response, "to");
+    }
+
     [Fact]
     public async Task Provider_page_that_promises_more_but_is_empty_returns_503()
     {
