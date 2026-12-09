@@ -40,6 +40,7 @@ builder.Services.AddScoped<DepositResolver>();
 builder.Services.AddScoped<DepositWebhookProcessor>();
 builder.Services.AddReconciliationJob();
 builder.Services.AddOutboxDispatcher();
+builder.Services.AddDepositRecovery();
 
 var app = builder.Build();
 
