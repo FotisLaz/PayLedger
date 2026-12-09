@@ -28,8 +28,8 @@ public sealed class WebhookQueue
     public void Enqueue(Charge charge) => _channel.Writer.TryWrite(charge);
 }
 
-// Sends one signed event per charge after WebhookDelay. The standard resilience handler on the client retries
-// failed deliveries, so the receiver can get the same event more than once.
+// Sends one signed event per charge when it settles, unless WebhookDropRate drops it. The standard resilience
+// handler on the client retries failed deliveries, so the receiver can get the same event more than once.
 public sealed class WebhookSender(
     WebhookQueue queue,
     IHttpClientFactory httpClientFactory,
@@ -53,10 +53,19 @@ public sealed class WebhookSender(
     {
         try
         {
-            var options = providerOptions.CurrentValue;
-            await Task.Delay(options.WebhookDelay, timeProvider, cancellationToken);
+            var wait = charge.SettlesAt - timeProvider.GetUtcNow();
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, timeProvider, cancellationToken);
+            }
 
-            var declined = Random.Shared.NextDouble() < options.DeclineRate;
+            if (Random.Shared.NextDouble() < providerOptions.CurrentValue.WebhookDropRate)
+            {
+                logger.LogWarning("Dropped the webhook for charge {ChargeId} (simulated)", charge.Id);
+                return;
+            }
+
+            var declined = charge.DeclineReason is not null;
             var webhookEvent = new WebhookEvent(
                 $"evt_{Guid.NewGuid():N}",
                 declined ? "charge.failed" : "charge.succeeded",
@@ -64,7 +73,7 @@ public sealed class WebhookSender(
                 charge.Request.Reference,
                 charge.Request.Amount,
                 charge.Request.Currency,
-                declined ? "card_declined" : null,
+                charge.DeclineReason,
                 timeProvider.GetUtcNow());
 
             await SendAsync(webhookEvent, cancellationToken);
