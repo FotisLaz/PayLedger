@@ -1,7 +1,10 @@
+using System.Diagnostics;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using PayLedger.Api.Concurrency;
+using PayLedger.Api.Telemetry;
 using PayLedger.Core.Deposits;
 using PayLedger.Infrastructure.Accounts;
 using PayLedger.Infrastructure.Deposits;
@@ -16,9 +19,13 @@ namespace PayLedger.Api.Deposits;
 public sealed class DepositRecoveryWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<DepositRecoveryOptions> options,
+    PayLedgerMetrics metrics,
     TimeProvider timeProvider,
     ILogger<DepositRecoveryWorker> logger) : BackgroundService
 {
+    public const string SpanName = "deposit recovery";
+    public const string ApplySpanName = "deposit recovery apply";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.Enabled)
@@ -40,9 +47,40 @@ public sealed class DepositRecoveryWorker(
         }
     }
 
+    // One run is one root span, with counts as its only tags: no deposit ids, amounts or reasons. Whatever span is
+    // current here, such as a test's, is not its cause, so it is cleared for the run and put back afterwards.
+    public async Task<RecoveryReport?> RunOnceAsync(CancellationToken cancellationToken)
+    {
+        var ambient = Activity.Current;
+        Activity.Current = null;
+        try
+        {
+            using var activity = PayLedgerTelemetry.Source.StartActivity(SpanName, ActivityKind.Internal, parentContext: default);
+            var report = await DrainAsync(cancellationToken);
+            if (report is null)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+                metrics.DepositsOverdueCounted(null);
+                return null;
+            }
+
+            activity?.SetTag("payledger.recovery.claimed", report.Claimed);
+            activity?.SetTag("payledger.recovery.succeeded", report.Succeeded);
+            activity?.SetTag("payledger.recovery.failed", report.Failed);
+            activity?.SetTag("payledger.recovery.pending", report.Pending);
+            activity?.SetTag("payledger.recovery.unavailable", report.Unavailable);
+            await CountOverdueAsync(cancellationToken);
+            return report;
+        }
+        finally
+        {
+            Activity.Current = ambient;
+        }
+    }
+
     // Drains every due deposit. A failed run is logged and the next tick tries again; claimed deposits it didn't
     // finish come back when their lease runs out. An unhandled exception here would stop the whole host.
-    public async Task<RecoveryReport?> RunOnceAsync(CancellationToken cancellationToken)
+    private async Task<RecoveryReport?> DrainAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -74,6 +112,31 @@ public sealed class DepositRecoveryWorker(
         {
             logger.LogError(ex, "Deposit recovery failed; the next run is in {Interval}", options.Value.PollInterval);
             return null;
+        }
+    }
+
+    // Feeds deposits_pending_overdue. A failed count leaves the gauge empty rather than showing an old number.
+    private async Task CountOverdueAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            metrics.DepositsOverdueCounted(await scope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
+                .CountOverdueAsync(options.Value.MinAge, cancellationToken));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (SqlErrors.ErrorNumber(ex) is { } sqlError)
+        {
+            metrics.DepositsOverdueCounted(null);
+            logger.LogWarning("Counting overdue deposits failed with {ErrorType} (SQL error {SqlError})", ex.GetType().Name, sqlError);
+        }
+        catch (Exception ex)
+        {
+            metrics.DepositsOverdueCounted(null);
+            logger.LogWarning(ex, "Counting overdue deposits failed");
         }
     }
 
@@ -125,6 +188,8 @@ public sealed class DepositRecoveryWorker(
     // makes one of the two saves conflict on the deposit's rowversion; the loser reloads and finds it finished.
     private async Task<RecoveryOutcome> ApplyAsync(Guid depositId, ChargeLookup lookup, CancellationToken cancellationToken)
     {
+        // A child of the run, so an outbox event written here gets its own writer span to link to (ADR 0010).
+        using var activity = PayLedgerTelemetry.Source.StartActivity(ApplySpanName);
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<PayLedgerDbContext>();
