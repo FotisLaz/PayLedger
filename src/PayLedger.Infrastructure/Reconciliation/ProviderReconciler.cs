@@ -41,6 +41,13 @@ public sealed class ProviderReconciler(
                 return new ProviderReconciliationResult.TooLarge($"The provider has more than {MaxCharges} charges in this window. Narrow the window.");
             }
 
+            // A page that promises more but holds nothing gives no charge id to continue after. The rest of the
+            // window can't be read, so nothing can be called missing.
+            if (page.HasMore && page.Charges.Count == 0)
+            {
+                return new ProviderReconciliationResult.ProviderUnavailable();
+            }
+
             after = page.HasMore ? page.Charges[^1].ChargeId : null;
         }
         while (after is not null);

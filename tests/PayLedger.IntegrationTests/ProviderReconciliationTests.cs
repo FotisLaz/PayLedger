@@ -239,6 +239,19 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
     }
 
     [Fact]
+    public async Task Provider_page_that_promises_more_but_is_empty_returns_503()
+    {
+        using var provider = AcceptingProvider();
+        TestLookups.ListEmptyPageWithMore(provider);
+        await using var host = factory.WithProvider(provider);
+        using var admin = await AdminAsync(host);
+
+        var response = await admin.GetAsync(Window(_from, factory.Clock.GetUtcNow().AddSeconds(1)), _ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Report_returns_503_when_the_provider_is_down()
     {
         using var provider = AcceptingProvider();
