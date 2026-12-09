@@ -56,4 +56,15 @@ public static class TestRecovery
             .Where(e => e.TransactionId == transactionId)
             .SumAsync(e => e.Amount, TestContext.Current.CancellationToken);
     }
+
+    // Counted with LINQ rather than the store's SQL, so deposits_pending_overdue is checked against a second query.
+    public static async Task<List<Guid>> OverdueDepositIdsAsync(this WebApplicationFactory<Program> host, DateTimeOffset cutoff)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
+        return await db.Deposits.AsNoTracking()
+            .Where(d => d.Status == DepositStatus.Pending && d.CreatedAt <= cutoff)
+            .Select(d => d.Id)
+            .ToListAsync(TestContext.Current.CancellationToken);
+    }
 }

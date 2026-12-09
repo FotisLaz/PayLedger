@@ -98,6 +98,37 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         Assert.Equal(2, provider.LookedUpReferences().Count(r => r == deposit.Id.ToString()));
     }
 
+    // The circuit opens on the failed POSTs. While it's open, the lookup fails without reaching the provider and
+    // counts as unavailable, so the deposit stays Pending past the grace period.
+    [Fact]
+    public async Task Open_circuit_leaves_the_deposit_pending_without_asking_the_provider()
+    {
+        using var provider = TestProvider.Start();
+        TestProvider.AnswerCharges(provider, 503);
+        TestLookups.AnswerLookups(provider, 503);
+        await using var host = factory.WithProvider(
+            provider,
+            ("Provider:Resilience:CircuitBreaker:MinimumThroughput", "3"),
+            ("Provider:Resilience:CircuitBreaker:FailureRatio", "1"),
+            ("Provider:Resilience:CircuitBreaker:BreakDuration", "00:00:30"));
+        var (alice, user, account) = await ArrangeAsync(host);
+        using var _ = alice;
+        var deposit = await host.CreateUnchargedDepositAsync(alice, user.Id, account, 25_00);
+        factory.Clock.Advance(TestRecovery.NotFoundGrace + TimeSpan.FromMinutes(1));
+
+        // The break may be over on the moved clock, so a second deposit opens the circuit again just before the run.
+        var reopens = await alice.DepositAsync(TestDeposits.Body(account, 1_00), TestLedger.NewKey());
+        var report = await host.RecoverAsync();
+        var after = await host.DepositAsync(deposit.Id);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, reopens.StatusCode);
+        Assert.True(report.Unavailable >= 1);
+        Assert.DoesNotContain(deposit.Id.ToString(), provider.LookedUpReferences());
+        Assert.Equal(DepositStatus.Pending, after.Status);
+        Assert.Null(after.FailureReason);
+        Assert.True(after.NextCheckAt > factory.Clock.GetUtcNow());
+    }
+
     // A deposit without a charge id is the one "not found" could fail, so an outage must never be read as that,
     // even long past the grace period.
     [Theory]
@@ -178,6 +209,8 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         var deposit = await alice.CreateDepositAsync(account, 25_00);
         TestLookups.KnowNoCharges(provider);
 
+        using var metrics = new MetricCapture(host.Services);
+
         factory.Clock.Advance(TestRecovery.NotFoundGrace + TimeSpan.FromMinutes(1));
         await host.RecoverAsync();
         var after = await host.DepositAsync(deposit.Id);
@@ -189,6 +222,9 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         var error = Assert.Single(
             logs.For<DepositRecoveryWorker>(), l => l.Level == LogLevel.Error && l.Message.Contains(deposit.Id.ToString(), StringComparison.Ordinal));
         Assert.Contains($"ch_{deposit.Id}", error.Message, StringComparison.Ordinal);
+        var overdue = await host.OverdueDepositIdsAsync(factory.Clock.GetUtcNow() - TestRecovery.MinAge);
+        Assert.Contains(deposit.Id, overdue);
+        Assert.Equal(overdue.Count, Assert.Single(metrics.Observe("deposits_pending_overdue")).Value);
     }
 
     [Fact]

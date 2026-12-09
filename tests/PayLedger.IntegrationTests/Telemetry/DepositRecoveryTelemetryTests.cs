@@ -83,7 +83,7 @@ public sealed class DepositRecoveryTelemetryTests(ApiFactory factory) : IDisposa
         await host.RecoverAsync();
         var gauge = Assert.Single(metrics.Observe(Gauge)).Value;
         var cutoff = factory.Clock.GetUtcNow() - TestRecovery.MinAge;
-        var overdue = await OverdueIdsAsync(host, cutoff);
+        var overdue = await host.OverdueDepositIdsAsync(cutoff);
 
         Assert.Contains(old.Id, overdue);
         Assert.DoesNotContain(young.Id, overdue);
@@ -106,16 +106,5 @@ public sealed class DepositRecoveryTelemetryTests(ApiFactory factory) : IDisposa
         Assert.Single(before);
         Assert.NotNull(report);
         Assert.Empty(metrics.Observe(Gauge));
-    }
-
-    // Counted with LINQ rather than the store's SQL, so the gauge is checked against a second query.
-    private async Task<List<Guid>> OverdueIdsAsync(WebApplicationFactory<Program> host, DateTimeOffset cutoff)
-    {
-        await using var scope = host.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
-        return await db.Deposits.AsNoTracking()
-            .Where(d => d.Status == DepositStatus.Pending && d.CreatedAt <= cutoff)
-            .Select(d => d.Id)
-            .ToListAsync(_ct);
     }
 }
