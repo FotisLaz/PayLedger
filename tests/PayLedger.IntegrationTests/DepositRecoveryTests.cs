@@ -453,8 +453,13 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         }
 
         var failing = new FailingDepositLoad([.. deposits.Select(d => d.Deposit)]);
-        await using var worker = host.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
-            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(failing))));
+        var logs = new CapturingLoggerProvider();
+        var capture = new TelemetryCapture();
+        await using var worker = capture.Attach(host, b => b.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILoggerProvider>(logs);
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(failing));
+        }));
         factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
 
         var report = await worker.Services.GetRequiredService<DepositRecoveryWorker>().RunOnceAsync(_ct);
@@ -467,7 +472,14 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         }
 
         Assert.Equal(DepositStatus.Pending, (await host.DepositAsync(broken)).Status);
-        Assert.NotNull(report);
+        Assert.Equal(1, report?.Errored);
+        var run = Assert.Single(capture.Spans, s => s.DisplayName == DepositRecoveryWorker.SpanName);
+        Assert.Equal(1, run.GetTagItem("payledger.recovery.errored"));
+        var error = Assert.Single(
+            logs.For<DepositRecoveryWorker>(), l => l.Level == LogLevel.Error && l.Message.Contains(broken.ToString(), StringComparison.Ordinal));
+        Assert.Contains(nameof(SimulatedDatabaseFailure), error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Simulated database failure.", error.Message, StringComparison.Ordinal);
+        Assert.Null(error.Exception);
     }
 
     [Fact]

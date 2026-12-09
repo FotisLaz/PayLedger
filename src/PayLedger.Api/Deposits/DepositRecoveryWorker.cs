@@ -69,6 +69,7 @@ public sealed class DepositRecoveryWorker(
             activity?.SetTag("payledger.recovery.failed", report.Failed);
             activity?.SetTag("payledger.recovery.pending", report.Pending);
             activity?.SetTag("payledger.recovery.unavailable", report.Unavailable);
+            activity?.SetTag("payledger.recovery.errored", report.Errored);
             await CountOverdueAsync(cancellationToken);
             return report;
         }
@@ -172,7 +173,7 @@ public sealed class DepositRecoveryWorker(
         var outcomes = new List<RecoveryOutcome>(claimed.Count);
         foreach (var depositId in claimed)
         {
-            outcomes.Add(await ApplyAsync(depositId, lookups[depositId], cancellationToken));
+            outcomes.Add(await TryApplyAsync(depositId, lookups[depositId], cancellationToken));
         }
 
         return new RecoveryReport(
@@ -181,7 +182,41 @@ public sealed class DepositRecoveryWorker(
             outcomes.Count(o => o == RecoveryOutcome.Failed),
             outcomes.Count(o => o == RecoveryOutcome.Pending),
             outcomes.Count(o => o == RecoveryOutcome.Unavailable),
-            outcomes.Count(o => o == RecoveryOutcome.AlreadyFinal));
+            outcomes.Count(o => o == RecoveryOutcome.AlreadyFinal),
+            outcomes.Count(o => o == RecoveryOutcome.Errored));
+    }
+
+    // One deposit that can't be applied mustn't hold up the rest of its batch, which would otherwise wait for the
+    // lease and, with no ORDER BY in the claim, could come back behind the same deposit every time. It keeps its
+    // claim and is checked again when the lease runs out. Like a failed run, the log has the exception type and SQL
+    // error number only, because SQL Server's message can carry row values.
+    private async Task<RecoveryOutcome> TryApplyAsync(Guid depositId, ChargeLookup lookup, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ApplyAsync(depositId, lookup, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (SqlErrors.ErrorNumber(ex) is { } sqlError)
+        {
+            logger.LogError(
+                "Applying recovery to deposit {DepositId} failed with {ErrorType} (SQL error {SqlError}); it is checked again when its lease runs out",
+                depositId,
+                ex.GetType().Name,
+                sqlError);
+            return RecoveryOutcome.Errored;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                "Applying recovery to deposit {DepositId} failed with {ErrorType}; it is checked again when its lease runs out",
+                depositId,
+                ex.GetType().Name);
+            return RecoveryOutcome.Errored;
+        }
     }
 
     // Each deposit in a scope and transaction of its own. A webhook resolving the same deposit at the same moment

@@ -7,4 +7,5 @@ public enum RecoveryOutcome
     Pending,
     Unavailable,
     AlreadyFinal,
+    Errored,
 }
