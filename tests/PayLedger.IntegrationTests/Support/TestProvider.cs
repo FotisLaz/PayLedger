@@ -44,7 +44,7 @@ public static class TestProvider
     public static IReadOnlyList<ChargeRequestLog> ChargeRequests(this WireMockServer server) =>
         [.. server.LogEntries
             .Select(e => e.RequestMessage)
-            .Where(m => m?.Path == ChargesPath)
+            .Where(m => m?.Path == ChargesPath && m.Method == "POST")
             .Select(m => new ChargeRequestLog(
                 m!.Headers?
                     .FirstOrDefault(h => string.Equals(h.Key, ProviderClient.IdempotencyKeyHeader, StringComparison.OrdinalIgnoreCase))
