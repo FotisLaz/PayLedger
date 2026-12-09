@@ -64,6 +64,10 @@ public static class TestLookups
         }
     }
 
+    // A first page that says there is more but holds no charges, so there is no charge id to continue after.
+    public static void ListEmptyPageWithMore(WireMockServer server) =>
+        server.Given(Lookups().WithParam("createdFrom", MatchBehaviour.AcceptOnMatch)).AtPriority(50).RespondWith(List([], hasMore: true));
+
     public static void AnswerListings(WireMockServer server, int statusCode) =>
         server.Given(Lookups().WithParam("createdFrom", MatchBehaviour.AcceptOnMatch)).AtPriority(50)
             .RespondWith(Response.Create().WithStatusCode(statusCode));
