@@ -123,3 +123,10 @@ public sealed class DepositRecoveryCollection : ICollectionFixture<ApiFactory>
 {
     public const string Name = "DepositRecovery";
 }
+
+// 100,000 finished deposits in a database of their own, so the other recovery tests don't pay for them.
+[CollectionDefinition(Name)]
+public sealed class LargeDepositsCollection : ICollectionFixture<ApiFactory>
+{
+    public const string Name = "LargeDeposits";
+}
