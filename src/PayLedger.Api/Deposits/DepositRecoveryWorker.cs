@@ -267,7 +267,7 @@ public sealed class DepositRecoveryWorker(
 
     private RecoveryOutcome Recheck(Deposit deposit, RecoveryOutcome outcome)
     {
-        deposit.ScheduleRecheck(options.Value.RecheckBackoff.DelayAfter(Math.Max(deposit.RecoveryChecks, 1), Random.Shared.NextDouble()), timeProvider);
+        deposit.ScheduleRecheck(options.Value.RecheckBackoff().DelayAfter(Math.Max(deposit.RecoveryChecks, 1), Random.Shared.NextDouble()), timeProvider);
         return outcome;
     }
 }

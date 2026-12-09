@@ -28,7 +28,8 @@ internal sealed class DepositRecoveryOptionsValidator(IOptionsMonitor<HttpStanda
             failures.Add($"{key}:{nameof(options.NotFoundGrace)} must be at least {nameof(options.MinAge)} plus the provider's total request timeout.");
         }
 
-        if (options.ClaimLease < 2 * options.LookupWaves * providerTimeout)
+        // An out-of-range concurrency is already reported by its Range attribute; this rule would divide by it.
+        if (options.LookupConcurrency >= 1 && options.ClaimLease < 2 * options.LookupWaves() * providerTimeout)
         {
             failures.Add(
                 $"{key}:{nameof(options.ClaimLease)} must be at least twice ceil({nameof(options.BatchSize)} / {nameof(options.LookupConcurrency)}) "

@@ -40,8 +40,10 @@ public sealed class DepositRecoveryOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan RecheckMaxDelay { get; init; } = TimeSpan.FromHours(1);
 
-    public ExponentialBackoff RecheckBackoff => new(RecheckBaseDelay, RecheckMaxDelay);
+    // Methods, not properties: DataAnnotations validation reads every property, and these throw on invalid values
+    // before the validator can report them.
+    public ExponentialBackoff RecheckBackoff() => new(RecheckBaseDelay, RecheckMaxDelay);
 
     // Lookups run in waves of LookupConcurrency, and each can take the provider's whole total timeout.
-    public int LookupWaves => (BatchSize + LookupConcurrency - 1) / LookupConcurrency;
+    public int LookupWaves() => (BatchSize + LookupConcurrency - 1) / LookupConcurrency;
 }
