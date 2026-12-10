@@ -6,7 +6,7 @@ This never failed for anyone. I found it while fixing the same problem in `Depos
 
 ## Root cause
 
-`OutboxOptions` had a computed property, `RetryPolicy => new DeliveryRetryPolicy(MaxAttempts, RetryBaseDelay, RetryMaxDelay)`. `ValidateDataAnnotations` runs before the custom `Validate` rules and reads every public property through reflection, including this one. The `DeliveryRetryPolicy` and `ExponentialBackoff` constructors throw on exactly the values the validators are there to report, so the exception escaped the options factory before any `OptionsValidationException` could be built.
+`OutboxOptions` had a computed property, `RetryPolicy => new DeliveryRetryPolicy(MaxAttempts, RetryBaseDelay, RetryMaxDelay)`. `ValidateDataAnnotations` reads every public property through reflection, including this one. The `DeliveryRetryPolicy` and `ExponentialBackoff` constructors throw on exactly the values the validators are there to report, so the exception escaped the options factory before any `OptionsValidationException` could be built.
 
 ## Fix
 
