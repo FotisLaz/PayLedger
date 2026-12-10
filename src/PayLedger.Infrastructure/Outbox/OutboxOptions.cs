@@ -34,5 +34,7 @@ public sealed class OutboxOptions
     [Range(typeof(TimeSpan), "00:00:00.100", "00:00:20")]
     public TimeSpan DeliveryTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    public DeliveryRetryPolicy RetryPolicy => new(MaxAttempts, RetryBaseDelay, RetryMaxDelay);
+    // A method, not a property: DataAnnotations validation reads every property, and this one throws on invalid values
+    // before the validator can report them.
+    public DeliveryRetryPolicy RetryPolicy() => new(MaxAttempts, RetryBaseDelay, RetryMaxDelay);
 }

@@ -116,7 +116,7 @@ public sealed class OutboxDispatcher(
         for (var i = 0; i < claimed.Count; i++)
         {
             var c = claimed[i];
-            Apply(c, results[i], settings.RetryPolicy);
+            Apply(c, results[i], settings.RetryPolicy());
             if (!await store.SaveAttemptAsync(c.Delivery, CancellationToken.None))
             {
                 lost++;
