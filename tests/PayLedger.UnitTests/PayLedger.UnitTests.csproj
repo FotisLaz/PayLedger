@@ -16,6 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PayLedger.Api\PayLedger.Api.csproj" />
     <ProjectReference Include="..\..\src\PayLedger.Core\PayLedger.Core.csproj" />
+    <ProjectReference Include="..\..\src\PayLedger.Web\PayLedger.Web.csproj" />
+    <ProjectReference Include="..\..\tools\FakeProvider\FakeProvider.csproj" />
   </ItemGroup>
 
 </Project>
