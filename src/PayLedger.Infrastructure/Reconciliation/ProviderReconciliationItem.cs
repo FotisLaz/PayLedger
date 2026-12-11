@@ -4,7 +4,8 @@ namespace PayLedger.Infrastructure.Reconciliation;
 public sealed record ProviderReconciliationItem(
     string Reference,
     Guid? DepositId,
-    string? ChargeId,
+    string? OurChargeId,
+    string? ProviderChargeId,
     string? OurStatus,
     string? ProviderStatus,
     long? OurAmount,
