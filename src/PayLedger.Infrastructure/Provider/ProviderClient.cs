@@ -45,14 +45,23 @@ public sealed class ProviderClient(HttpClient http, ILogger<ProviderClient> logg
                 return new ChargeOutcome.Unavailable();
             }
 
+            if (IsDecline(response.StatusCode))
+            {
+                logger.LogWarning("Provider rejected deposit {DepositId} with {StatusCode}", depositId, (int)response.StatusCode);
+                return new ChargeOutcome.Rejected($"The provider rejected the charge with status {(int)response.StatusCode}.");
+            }
+
             if (IsTransient(response.StatusCode))
             {
                 logger.LogWarning("Provider still answered {StatusCode} for deposit {DepositId} after retries", (int)response.StatusCode, depositId);
                 return new ChargeOutcome.Unavailable();
             }
 
-            logger.LogWarning("Provider rejected deposit {DepositId} with {StatusCode}", depositId, (int)response.StatusCode);
-            return new ChargeOutcome.Rejected($"The provider rejected the charge with status {(int)response.StatusCode}.");
+            logger.LogError(
+                "Provider answered {StatusCode} for deposit {DepositId}, which is not a decline, so it stays Pending. Check Provider:BaseUrl and the provider's credentials",
+                (int)response.StatusCode,
+                depositId);
+            return new ChargeOutcome.Unavailable();
         }
         catch (Exception ex) when (IsUnknownOutcome(ex, cancellationToken))
         {
@@ -62,7 +71,8 @@ public sealed class ProviderClient(HttpClient http, ILogger<ProviderClient> logg
     }
 
     // The reference goes in the query string, whose values the HTTP client telemetry redacts, and "not found" is an
-    // empty list. A 404 means the URL is wrong, not that the charge is missing, so it counts as unavailable.
+    // empty list. A 404 means the URL is wrong, not that the charge is missing, so it counts as unavailable, as it
+    // does for the POST.
     public async Task<ChargeLookup> FindChargeAsync(Guid depositId, CancellationToken cancellationToken)
     {
         var reference = depositId.ToString();
@@ -135,6 +145,11 @@ public sealed class ProviderClient(HttpClient http, ILogger<ProviderClient> logg
             ? new ProviderCharge(item.Id, item.Reference, item.Amount, item.Currency, s, item.FailureReason)
             : null;
     }
+
+    // Only a 400 is a final "no": the provider checks the request before it makes a charge. Any other answer may come
+    // from a wrong URL or key, or, for a 409 or 422, from a charge that already exists for this reference, so money may
+    // move. Those stay Pending for the recovery worker to settle.
+    private static bool IsDecline(HttpStatusCode status) => status == HttpStatusCode.BadRequest;
 
     // 408 and 429 are "try again later", not "no", so they count as an outage like a 5xx.
     private static bool IsTransient(HttpStatusCode status) =>
