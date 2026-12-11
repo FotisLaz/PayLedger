@@ -126,6 +126,42 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
         Assert.Equal((deposit.Id, "Failed", "Succeeded"), (mismatch.DepositId!.Value, mismatch.OurStatus, mismatch.ProviderStatus));
     }
 
+    // Our deposit succeeded on its own charge, and the provider now lists another one for the same reference.
+    [Fact]
+    public async Task Charge_with_another_charge_id_for_the_same_reference_is_reported()
+    {
+        using var provider = AcceptingProvider();
+        await using var host = factory.WithProvider(provider);
+        var (alice, account) = await ArrangeAsync(host);
+        using var _ = alice;
+        var deposit = await alice.CreateDepositAsync(account, 25_00);
+        TestLookups.Know(provider, TestLookups.Charge(deposit.Id, "succeeded", 25_00));
+        factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
+        await host.RecoverAsync();
+        TestLookups.ListCharges(provider, [new TestCharge("ch_other", deposit.Id.ToString(), 25_00, "EUR", "succeeded")]);
+
+        var report = await ReportAsync(host);
+
+        Assert.False(report.IsConsistent);
+    }
+
+    // Both sides still Pending, so no status mismatch. The resolver ignores the other charge, so only the report shows it.
+    [Fact]
+    public async Task Pending_deposit_and_a_pending_charge_with_another_charge_id_are_reported()
+    {
+        using var provider = AcceptingProvider();
+        await using var host = factory.WithProvider(provider);
+        var (alice, account) = await ArrangeAsync(host);
+        using var _ = alice;
+        var deposit = await alice.CreateDepositAsync(account, 25_00);
+        TestLookups.ListCharges(provider, [new TestCharge("ch_other", deposit.Id.ToString(), 25_00, "EUR", "pending")]);
+        factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
+
+        var report = await ReportAsync(host);
+
+        Assert.False(report.IsConsistent);
+    }
+
     [Fact]
     public async Task Failed_deposit_that_never_got_a_charge_is_not_reported()
     {
