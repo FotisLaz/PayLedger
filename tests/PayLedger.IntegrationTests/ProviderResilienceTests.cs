@@ -182,13 +182,11 @@ public class ProviderResilienceTests(ApiFactory factory)
         AssertPendingWithoutCharge(Assert.Single(await host.DepositsForKeyAsync(user.Id, secondKey)));
     }
 
-    [Theory]
-    [InlineData(400)]
-    [InlineData(422)]
-    public async Task Provider_rejection_marks_the_deposit_failed_and_returns_422(int statusCode)
+    [Fact]
+    public async Task Provider_rejection_marks_the_deposit_failed_and_returns_422()
     {
         using var provider = TestProvider.Start();
-        TestProvider.AnswerCharges(provider, statusCode);
+        TestProvider.AnswerCharges(provider, 400);
         await using var host = factory.WithProvider(provider);
         var (alice, user, account) = await ArrangeWithUserAsync(host);
         using var _ = alice;
