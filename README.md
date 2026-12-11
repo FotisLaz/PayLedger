@@ -56,7 +56,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Deposit recovery: a background worker looks up deposits still Pending after 5 minutes at the provider (`GET /charges?reference=`) and resolves them through the same code as the webhook, so a lost webhook no longer leaves a deposit Pending (ADR 0014).
 - A provider outage never fails a deposit. When the provider has no charge, a deposit without a charge id fails after 15 minutes, and one with a charge id stays Pending for a person to resolve.
 - From 5 minutes on, a same-key retry of a deposit returns its current state instead of calling the provider again, so no late charge of ours can race the worker.
-- Admin provider report: `GET /api/v1/reconciliation/provider?from=&to=` compares deposits with the provider's charges and lists charges missing on our side, deposits missing at the provider, and status, amount or currency mismatches. It only reports.
+- Admin provider report: `GET /api/v1/reconciliation/provider?from=&to=` compares deposits with the provider's charges and lists charges missing on our side, deposits missing at the provider, and status, amount, currency or charge id mismatches. It only reports.
 - `deposits_pending_overdue` metric and one root `deposit recovery` span per worker run, with counts only.
 - FakeProvider: one charge per deposit id, lookups by reference and by time window, and `FAKEPROVIDER_WEBHOOK_DROP_RATE` to lose webhooks on purpose.
 - Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
