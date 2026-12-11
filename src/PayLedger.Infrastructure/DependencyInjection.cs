@@ -118,6 +118,9 @@ public static class DependencyInjection
             .BindConfiguration(ProviderOptions.SectionName)
             .ValidateDataAnnotations()
             .Validate(o => o.BaseUrl is { IsAbsoluteUri: true }, $"{ProviderOptions.SectionName}:{nameof(ProviderOptions.BaseUrl)} must be an absolute URL.")
+            .Validate(
+                o => o.BaseUrl is not { IsAbsoluteUri: true } || o.BaseUrl.AbsolutePath.EndsWith('/'),
+                $"{ProviderOptions.SectionName}:{nameof(ProviderOptions.BaseUrl)} must end with \"/\", or relative paths such as \"charges\" replace its last segment.")
             .ValidateOnStart();
 
         var resilience = services
