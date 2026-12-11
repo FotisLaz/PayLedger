@@ -58,7 +58,8 @@ public sealed class ProviderClient(HttpClient http, ILogger<ProviderClient> logg
             }
 
             logger.LogError(
-                "Provider answered {StatusCode} for deposit {DepositId}, which is not a decline, so it stays Pending. Check Provider:BaseUrl and the provider's credentials",
+                "Provider answered {StatusCode} for deposit {DepositId}, which is not a decline, so it stays Pending for the recovery worker. "
+                    + "The cause may be a wrong Provider:BaseUrl or key, or a charge that already exists for this deposit",
                 (int)response.StatusCode,
                 depositId);
             return new ChargeOutcome.Unavailable();
