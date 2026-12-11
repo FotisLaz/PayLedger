@@ -12,8 +12,9 @@ This never failed for anyone. An external review of main asked which statuses on
 
 The rule is now an allowlist: only a 400 is a decline. FakeProvider answers it before it makes a charge. Any other status is unavailable. The deposit stays Pending with no charge id, the claim is released, nothing is stored under the key, an error is logged with the status, and the API answers 503. The recovery worker settles the deposit later, as it does after an outage.
 
+The trade-off: a real provider that declines on the POST with, say, 402 now gets a 503 first and reaches Failed later through the worker. That's a slower answer, but never a wrong one.
+
 ## Prevention
 
 - `Provider_answer_that_is_not_a_decline_leaves_the_deposit_pending_and_returns_503` covers 401, 403, 404, 409 and 422, and checks that a same-key retry calls the provider again.
 - Startup fails unless `Provider:BaseUrl` ends with "/", so the slash that caused the 404 in the first place can't be missed. `ProviderOptionsTests` covers it.
-- The trade-off: a real provider that declines on the POST with, say, 402 now gets a 503 first and reaches Failed later through the worker. That's a slower answer, but never a wrong one.
