@@ -120,7 +120,16 @@ public sealed class ProviderReconciler(
                     break;
                 case ChargeLookup.NotFound:
                     report.MissingAtProvider.Add(new ProviderReconciliationItem(
-                        deposit.Reference, deposit.Id, deposit.ChargeId, null, deposit.Status.ToString(), null, deposit.Amount, null, deposit.Currency, null));
+                        Reference: deposit.Reference,
+                        DepositId: deposit.Id,
+                        OurChargeId: deposit.ChargeId,
+                        ProviderChargeId: null,
+                        OurStatus: deposit.Status.ToString(),
+                        ProviderStatus: null,
+                        OurAmount: deposit.Amount,
+                        ProviderAmount: null,
+                        OurCurrency: deposit.Currency,
+                        ProviderCurrency: null));
                     break;
                 default:
                     return new ProviderReconciliationResult.ProviderUnavailable();
@@ -139,7 +148,17 @@ public sealed class ProviderReconciler(
         deposit.Status == DepositStatus.Pending && deposit.CreatedAt > youngSince;
 
     private static ProviderReconciliationItem Missing(ProviderCharge charge) =>
-        new(charge.Reference, null, null, charge.ChargeId, null, Status(charge), null, charge.Amount, null, charge.Currency);
+        new(
+            Reference: charge.Reference,
+            DepositId: null,
+            OurChargeId: null,
+            ProviderChargeId: charge.ChargeId,
+            OurStatus: null,
+            ProviderStatus: Status(charge),
+            OurAmount: null,
+            ProviderAmount: charge.Amount,
+            OurCurrency: null,
+            ProviderCurrency: charge.Currency);
 
     private static string Status(ProviderCharge charge) => charge.Status switch
     {
@@ -197,8 +216,16 @@ public sealed class ProviderReconciler(
         public void Compare(OurDeposit deposit, ProviderCharge charge, DateTimeOffset youngSince)
         {
             var item = new ProviderReconciliationItem(
-                deposit.Reference, deposit.Id, deposit.ChargeId, charge.ChargeId, deposit.Status.ToString(), Status(charge),
-                deposit.Amount, charge.Amount, deposit.Currency, charge.Currency);
+                Reference: deposit.Reference,
+                DepositId: deposit.Id,
+                OurChargeId: deposit.ChargeId,
+                ProviderChargeId: charge.ChargeId,
+                OurStatus: deposit.Status.ToString(),
+                ProviderStatus: Status(charge),
+                OurAmount: deposit.Amount,
+                ProviderAmount: charge.Amount,
+                OurCurrency: deposit.Currency,
+                ProviderCurrency: charge.Currency);
 
             if (deposit.Amount != charge.Amount || deposit.Currency != charge.Currency)
             {
