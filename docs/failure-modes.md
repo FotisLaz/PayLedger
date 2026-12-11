@@ -67,12 +67,25 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What the system does:**
 - Retries as above. While the circuit is open, calls fail at once and nothing is sent to the provider.
 - An outage never marks a deposit Failed. A timed-out attempt may have created the charge, and a Failed deposit would ignore the later `charge.succeeded`, so the customer would pay without being credited. The deposit stays Pending, and the API returns 503 `provider-unavailable` and releases the claim.
-- Only a final 4xx other than 408 and 429 marks the deposit Failed. That returns 422 `deposit-rejected`, which is stored under the key.
+- Only a 400 marks the deposit Failed. That returns 422 `deposit-rejected`, which is stored under the key. Any other status is handled like an outage (see the next section).
 - A retry whose key already belongs to a deposit with a different account, amount or currency gets 422 `idempotency-key-reuse`, and the provider isn't called.
 - A retry whose deposit has meanwhile been resolved by a webhook or the recovery worker gets 202 with the current state, and the provider isn't called.
 - If the client never retries, the deposit isn't stuck: the recovery worker asks the provider about it once it's 5 minutes old. See the three sections below.
 
 **Tests:** `ProviderResilienceTests.Provider_503_is_retried_with_the_same_key_and_the_deposit_is_accepted`, `Provider_that_keeps_answering_429_gives_503_and_the_deposit_stays_pending`, `Open_circuit_fails_fast_without_calling_the_provider`, `Provider_rejection_marks_the_deposit_failed_and_returns_422`, `Retry_with_a_different_amount_after_an_outage_returns_422_without_calling_the_provider`, `Retry_that_finds_a_finished_deposit_returns_202_with_its_state_without_calling_the_provider`, `DepositRecoveryRetryTests.Retry_just_under_the_minimum_age_still_calls_the_provider_with_the_same_key`, `Retry_after_the_worker_succeeded_the_deposit_returns_its_final_state_without_calling_the_provider`.
+
+## Provider answers POST /charges with a status that isn't a decline
+
+**What fails:** the provider, or something in front of it, answers the POST with a 4xx that says nothing about the charge. A wrong `Provider:BaseUrl` or path gives 404. A wrong key at a gateway gives 401 or 403. A request with the same key still in flight can give 409. FakeProvider answers 422 when it already holds a charge for this reference with other values.
+
+**What the system does:**
+- Only a 400 is a decline: FakeProvider checks the request before it makes a charge. Everything else counts as unavailable, because a charge may exist and money may move.
+- The deposit stays Pending with no charge id. The API releases the idempotency claim, stores nothing under the key, logs an error naming the status, and returns 503 `provider-unavailable`. A same-key retry asks the provider again with the same provider key.
+- Once the deposit is 5 minutes old, the recovery worker settles it like any other Pending deposit. If the URL is still wrong, its lookups get 404 too and the deposit stays Pending. Once it is fixed, a lookup either finds the charge or, past the grace period, fails a deposit that never got a charge.
+- Startup fails unless `Provider:BaseUrl` ends with "/". Without it, the relative path `charges` replaces the URL's last segment, which turns every call into a 404.
+- Before this, any 4xx other than 408 and 429 failed the deposit and stored a 422 under the key, so a wrong URL failed every deposit, and retries kept replaying that 422 after the fix (postmortem 2026-12-11).
+
+**Tests:** `ProviderResilienceTests.Provider_answer_that_is_not_a_decline_leaves_the_deposit_pending_and_returns_503` (401, 403, 404, 409 and 422; it failed on main with 422 for all five), `Provider_rejection_marks_the_deposit_failed_and_returns_422`, `ProviderOptionsTests.Provider_base_url_without_a_trailing_slash_stops_startup`.
 
 ## Webhook never arrives
 
@@ -83,9 +96,10 @@ What the system does when a dependency or a client misbehaves, and the test that
 - `succeeded` or `failed` is applied through the same `DepositResolver` as the webhook: deposit, entries, balances and outbox event in one transaction. `pending` is checked again after 30 to 60 seconds, doubling each time to at most 30 to 60 minutes. The jitter scales every delay to 50 to 100% of 1 minute, 2, 4 and so on up to 1 hour.
 - If the webhook arrives at the same moment, both read the deposit as Pending. The second save conflicts on the deposit's rowversion, reloads, finds it finished and changes nothing. Money moves once.
 - A webhook that was ignored because its amount, currency or charge id didn't match stays ignored. The worker checks the same fields, leaves the deposit Pending and logs an error.
+- The Admin provider report lists a charge whose id differs from the one our deposit holds, for the same reference, under `ChargeIdMismatches`, at any age and whatever the statuses. Before, it only compared amount, currency and status, so a different charge with matching values went unreported (postmortem 2026-12-11).
 - In compose with `FAKEPROVIDER_WEBHOOK_DROP_RATE=1`, a 1 minute MinAge and a 10 second poll, the deposit turned Succeeded 69 seconds after it was made.
 
-**Tests:** `DepositRecoveryTests.Deposit_whose_webhook_was_lost_is_succeeded_by_the_recovery_worker` (it failed against a worker that did nothing), `Deposit_the_provider_reports_failed_is_marked_failed`, `Deposit_the_provider_reports_pending_is_checked_again_after_the_backoff`, `Worker_that_loses_the_race_to_a_webhook_credits_nothing`, `Webhook_that_loses_the_race_to_the_worker_credits_nothing`, `Webhooks_and_the_worker_racing_on_10_deposits_credit_each_once`, `Two_workers_running_at_once_check_each_deposit_once`, `Second_worker_claims_other_deposits_while_a_claim_is_held_open`, `Worker_runs_at_most_the_configured_number_of_lookups_at_once`.
+**Tests:** `DepositRecoveryTests.Deposit_whose_webhook_was_lost_is_succeeded_by_the_recovery_worker` (it failed against a worker that did nothing), `Deposit_the_provider_reports_failed_is_marked_failed`, `Deposit_the_provider_reports_pending_is_checked_again_after_the_backoff`, `Worker_that_loses_the_race_to_a_webhook_credits_nothing`, `Webhook_that_loses_the_race_to_the_worker_credits_nothing`, `Webhooks_and_the_worker_racing_on_10_deposits_credit_each_once`, `Two_workers_running_at_once_check_each_deposit_once`, `Second_worker_claims_other_deposits_while_a_claim_is_held_open`, `Worker_runs_at_most_the_configured_number_of_lookups_at_once`, `ProviderReconciliationTests.Charge_with_another_charge_id_for_the_same_reference_is_reported` and `Pending_deposit_and_a_pending_charge_with_another_charge_id_are_reported` (both failed on main).
 
 ## Provider down during recovery
 
