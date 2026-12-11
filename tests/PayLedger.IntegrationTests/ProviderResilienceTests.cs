@@ -209,6 +209,40 @@ public class ProviderResilienceTests(ApiFactory factory)
         Assert.Equal(0, await host.BalanceAsync(account));
     }
 
+    // A wrong base URL (404), wrong credentials at a gateway (401, 403), a request with the same key still in flight
+    // (409) or a charge that already exists for this reference with other values (422) say nothing about the charge.
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    [InlineData(409)]
+    [InlineData(422)]
+    public async Task Provider_answer_that_is_not_a_decline_leaves_the_deposit_pending_and_returns_503(int statusCode)
+    {
+        using var provider = TestProvider.Start();
+        TestProvider.AnswerCharges(provider, statusCode);
+        await using var host = factory.WithProvider(provider);
+        var (alice, user, account) = await ArrangeWithUserAsync(host);
+        using var _ = alice;
+        var key = TestLedger.NewKey();
+        var body = TestDeposits.Body(account, 10_00);
+
+        var response = await alice.DepositAsync(body, key);
+        await AssertProviderUnavailableAsync(response);
+        AssertPendingWithoutCharge(Assert.Single(await host.DepositsForKeyAsync(user.Id, key)));
+        Assert.Equal(0, await host.BalanceAsync(account));
+
+        TestProvider.AcceptCharges(provider);
+        var retry = await alice.DepositAsync(body, key);
+        var deposit = await retry.ReadDepositAsync();
+
+        Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        Assert.False(retry.Headers.Contains(IdempotencyHeaders.Replayed));
+        var requests = provider.ChargeRequests();
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, r => Assert.Equal(deposit.Id.ToString(), r.IdempotencyKey));
+    }
+
     [Fact]
     public async Task Webhook_that_arrives_before_the_provider_responds_still_completes_the_deposit_once()
     {
