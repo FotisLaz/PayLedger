@@ -120,7 +120,7 @@ public sealed class ProviderReconciler(
                     break;
                 case ChargeLookup.NotFound:
                     report.MissingAtProvider.Add(new ProviderReconciliationItem(
-                        deposit.Reference, deposit.Id, deposit.ChargeId, deposit.Status.ToString(), null, deposit.Amount, null, deposit.Currency, null));
+                        deposit.Reference, deposit.Id, deposit.ChargeId, null, deposit.Status.ToString(), null, deposit.Amount, null, deposit.Currency, null));
                     break;
                 default:
                     return new ProviderReconciliationResult.ProviderUnavailable();
@@ -139,7 +139,7 @@ public sealed class ProviderReconciler(
         deposit.Status == DepositStatus.Pending && deposit.CreatedAt > youngSince;
 
     private static ProviderReconciliationItem Missing(ProviderCharge charge) =>
-        new(charge.Reference, null, charge.ChargeId, null, Status(charge), null, charge.Amount, null, charge.Currency);
+        new(charge.Reference, null, null, charge.ChargeId, null, Status(charge), null, charge.Amount, null, charge.Currency);
 
     private static string Status(ProviderCharge charge) => charge.Status switch
     {
@@ -192,10 +192,12 @@ public sealed class ProviderReconciler(
 
         public List<ProviderReconciliationItem> AmountOrCurrencyMismatches { get; } = [];
 
+        public List<ProviderReconciliationItem> ChargeIdMismatches { get; } = [];
+
         public void Compare(OurDeposit deposit, ProviderCharge charge, DateTimeOffset youngSince)
         {
             var item = new ProviderReconciliationItem(
-                deposit.Reference, deposit.Id, charge.ChargeId, deposit.Status.ToString(), Status(charge),
+                deposit.Reference, deposit.Id, deposit.ChargeId, charge.ChargeId, deposit.Status.ToString(), Status(charge),
                 deposit.Amount, charge.Amount, deposit.Currency, charge.Currency);
 
             if (deposit.Amount != charge.Amount || deposit.Currency != charge.Currency)
@@ -207,9 +209,16 @@ public sealed class ProviderReconciler(
             {
                 StatusMismatches.Add(item);
             }
+
+            // At any age: our charge id only ever comes from the provider's answer for this reference, so another id
+            // is never a request still in flight. A deposit without one takes the provider's when it resolves.
+            if (deposit.ChargeId is { } ours && ours != charge.ChargeId)
+            {
+                ChargeIdMismatches.Add(item);
+            }
         }
 
         public ProviderReconciliationReport Build(DateTimeOffset from, DateTimeOffset to, int deposits, int charges, int lookups) =>
-            new(from, to, deposits, charges, lookups, MissingOnOurSide, MissingAtProvider, StatusMismatches, AmountOrCurrencyMismatches);
+            new(from, to, deposits, charges, lookups, MissingOnOurSide, MissingAtProvider, StatusMismatches, AmountOrCurrencyMismatches, ChargeIdMismatches);
     }
 }

@@ -9,8 +9,13 @@ public sealed record ProviderReconciliationReport(
     IReadOnlyList<ProviderReconciliationItem> MissingOnOurSide,
     IReadOnlyList<ProviderReconciliationItem> MissingAtProvider,
     IReadOnlyList<ProviderReconciliationItem> StatusMismatches,
-    IReadOnlyList<ProviderReconciliationItem> AmountOrCurrencyMismatches)
+    IReadOnlyList<ProviderReconciliationItem> AmountOrCurrencyMismatches,
+    IReadOnlyList<ProviderReconciliationItem> ChargeIdMismatches)
 {
     public bool IsConsistent =>
-        MissingOnOurSide.Count == 0 && MissingAtProvider.Count == 0 && StatusMismatches.Count == 0 && AmountOrCurrencyMismatches.Count == 0;
+        MissingOnOurSide.Count == 0
+        && MissingAtProvider.Count == 0
+        && StatusMismatches.Count == 0
+        && AmountOrCurrencyMismatches.Count == 0
+        && ChargeIdMismatches.Count == 0;
 }

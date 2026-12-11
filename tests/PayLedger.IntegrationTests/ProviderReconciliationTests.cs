@@ -39,8 +39,9 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
 
         Assert.Equal(
             ["ch_not_ours", "ch_stranger"],
-            report.MissingOnOurSide.Select(i => i.ChargeId).Order(StringComparer.Ordinal));
+            report.MissingOnOurSide.Select(i => i.ProviderChargeId).Order(StringComparer.Ordinal));
         Assert.All(report.MissingOnOurSide, i => Assert.Null(i.DepositId));
+        Assert.All(report.MissingOnOurSide, i => Assert.Null(i.OurChargeId));
     }
 
     // The provider accepted this charge and then lost it. It stays Pending and the report is where a person sees it.
@@ -60,7 +61,8 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
 
         var missing = Assert.Single(report.MissingAtProvider);
         Assert.Equal(deposit.Id, missing.DepositId);
-        Assert.Equal($"ch_{deposit.Id}", missing.ChargeId);
+        Assert.Equal($"ch_{deposit.Id}", missing.OurChargeId);
+        Assert.Null(missing.ProviderChargeId);
         Assert.Equal(nameof(DepositStatus.Pending), missing.OurStatus);
         Assert.Null(missing.ProviderStatus);
     }
@@ -143,6 +145,12 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
         var report = await ReportAsync(host);
 
         Assert.False(report.IsConsistent);
+        var mismatch = Assert.Single(report.ChargeIdMismatches);
+        Assert.Equal(
+            (deposit.Id, $"ch_{deposit.Id}", "ch_other", "Succeeded"),
+            (mismatch.DepositId!.Value, mismatch.OurChargeId, mismatch.ProviderChargeId, mismatch.OurStatus));
+        Assert.Empty(report.StatusMismatches);
+        Assert.Empty(report.AmountOrCurrencyMismatches);
     }
 
     // Both sides still Pending, so no status mismatch. The resolver ignores the other charge, so only the report shows it.
@@ -160,6 +168,12 @@ public sealed class ProviderReconciliationTests(ApiFactory factory) : IDisposabl
         var report = await ReportAsync(host);
 
         Assert.False(report.IsConsistent);
+        var mismatch = Assert.Single(report.ChargeIdMismatches);
+        Assert.Equal(
+            (deposit.Id, $"ch_{deposit.Id}", "ch_other", "Pending", "Pending"),
+            (mismatch.DepositId!.Value, mismatch.OurChargeId, mismatch.ProviderChargeId, mismatch.OurStatus, mismatch.ProviderStatus));
+        Assert.Empty(report.StatusMismatches);
+        Assert.Empty(report.AmountOrCurrencyMismatches);
     }
 
     [Fact]
