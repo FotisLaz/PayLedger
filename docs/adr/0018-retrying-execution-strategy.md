@@ -12,7 +12,9 @@ Azure SQL drops connections when it moves a database, and a paused database refu
 
 `EnableRetryOnFailure` is on in every environment. Only the number of retries and the longest wait come from config. With a switch, the tests could pass in a mode that Azure doesn't use.
 
-Each of those transactions runs inside the strategy, and each run starts with an empty change tracker. `OptimisticRetry` runs its whole conflict loop inside one strategy call and counts conflicts outside it, so a dropped connection doesn't give a transfer five new attempts. The limits add up: at most 5 conflicts and 6 connection retries.
+Each of those transactions runs inside the strategy, and each run starts with an empty change tracker. `OptimisticRetry` runs its whole conflict loop inside one strategy call and counts conflicts outside it, so a dropped connection doesn't give a transfer five new attempts. The limits add up: 5 conflicts and 6 connection retries, so a transfer's work runs at most 11 times.
+
+EF also retries deadlocks (1205), and `EnableRetryOnFailure` can't leave them out. Inside `OptimisticRetry` that doesn't matter: it catches a deadlock before EF's strategy sees it and counts it as a conflict. Everywhere else, such as taking a claim or expanding the outbox, EF's strategy is the only layer and retries it up to 6 times. A custom strategy without 1205 lost, because those places would then fail on their first deadlock.
 
 When the commit went through but its answer was lost, the work runs again and has to notice. A transfer or deposit finds its own claim completed and returns the stored response. A claim finds its own token and goes on. The webhook finds its event, and the outbox finds its messages processed.
 
