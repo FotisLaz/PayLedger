@@ -40,10 +40,11 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What the system does:** the work runs again inside the same request, from an empty change tracker, up to 6 times (ADR 0018). The client gets one normal answer.
 - Dropped before the commit: nothing was saved, and the second run does the work.
 - Dropped after the commit: the second run finds what the first one saved. A transfer or deposit returns its stored response, a provider webhook finds its event already stored, and the outbox finds its messages already expanded.
-- Conflicts are counted across those runs, so a transfer still gives up with 409 after 5 conflicts.
+- Conflicts and deadlocks are counted across those runs, so a transfer still gives up with 409 after 5 of them. With 6 dropped connections in between, its work runs at most 11 times.
+- A deadlock outside that loop, such as while taking the claim, is retried by EF Core like a dropped connection.
 - Known gap: creating an account or a webhook subscription has no Idempotency-Key. If the answer to its commit is lost, the client gets a 500 although the row was saved. No money moves.
 
-**Tests:** `ConnectionRetryTests.Transfer_whose_connection_drops_before_the_commit_runs_again_and_moves_money_once`, `Transfer_whose_connection_drops_after_the_commit_returns_the_stored_201_and_moves_money_once`, `Claim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Reclaim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Deposit_whose_connection_drops_after_both_commits_is_stored_and_charged_once`, `Provider_webhook_whose_connection_drops_credits_the_deposit_once`, `Deadlock_is_retried_by_optimistic_retry_only`, `Dropped_connection_does_not_give_a_conflicting_transfer_new_attempts`, `Every_run_of_the_work_starts_with_an_empty_change_tracker`, `OutboxDispatcherTests.Expansion_whose_connection_drops_creates_each_delivery_once`.
+**Tests:** `ConnectionRetryTests.Transfer_whose_connection_drops_before_the_commit_runs_again_and_moves_money_once`, `Transfer_whose_connection_drops_after_the_commit_returns_the_stored_201_and_moves_money_once`, `Claim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Reclaim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Deposit_whose_connection_drops_after_both_commits_is_stored_and_charged_once`, `Provider_webhook_whose_connection_drops_credits_the_deposit_once`, `Deadlock_is_retried_by_optimistic_retry_only`, `Dropped_connection_does_not_give_a_conflicting_transfer_new_attempts`, `Transfer_runs_at_most_11_times_when_conflicts_and_dropped_connections_mix`, `Deadlock_while_taking_the_claim_is_retried_by_the_execution_strategy`, `Retry_settings_outside_their_range_stop_startup`, `Every_run_of_the_work_starts_with_an_empty_change_tracker`, `OutboxDispatcherTests.Expansion_whose_connection_drops_creates_each_delivery_once`.
 
 ## Azure SQL is paused
 
@@ -184,9 +185,9 @@ The Admin provider report also lists older, finished deposits as missing at the 
 
 **What fails:** two webhook transactions lock the same rows in opposite orders and SQL Server kills one with error 1205. This happened with duplicate deliveries before the event id was written first; see the postmortem from 2026-12-04.
 
-**What the system does:** the write order prevents the known cycle: the event key is locked first, and only the one delivery that owns it goes on to lock the deposit and the accounts. If a deadlock happens anyway, `OptimisticRetry` treats it like a rowversion conflict: the victim's transaction is already rolled back, so it waits a jittered moment and runs again, up to 5 attempts. After that the webhook returns 503 and the provider delivers it again.
+**What the system does:** the write order prevents the known cycle: the event key is locked first, and only the one delivery that owns it goes on to lock the deposit and the accounts. If a deadlock happens anyway, `OptimisticRetry` catches it before EF Core's own retries see it and treats it like a rowversion conflict: the victim's transaction is already rolled back, so it waits a jittered moment and runs again, up to 5 attempts. After that the webhook returns 503 and the provider delivers it again.
 
-**Tests:** `ProviderWebhookTests.Parallel_deliveries_of_the_same_event_credit_once_without_touching_the_accounts`, which also asserts that no retry was needed.
+**Tests:** `ProviderWebhookTests.Parallel_deliveries_of_the_same_event_credit_once_without_touching_the_accounts`, which also asserts that no retry was needed. `ConnectionRetryTests.Deadlock_is_retried_by_optimistic_retry_only` covers the retry, on a transfer.
 
 ## Webhook has a bad signature
 
