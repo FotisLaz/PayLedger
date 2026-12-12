@@ -246,4 +246,4 @@ Each run restores the base backup, warms up for 30 s, then measures 60 s at 50 V
 dotnet test
 ```
 
-Integration tests start SQL Server with Testcontainers, so Docker must be running. The dashboard tests (`tests/PayLedger.Web.Tests`: unit, bUnit, and WebApplicationFactory against a WireMock stand-in for the API) don't need Docker.
+Integration tests start SQL Server with Testcontainers, so Docker must be running. SQL Server sometimes crashes while it starts, so a collection tries up to 3 containers ([postmortem](docs/postmortems/2026-12-12-sql-server-crash-in-ci.md)). The dashboard tests (`tests/PayLedger.Web.Tests`: unit, bUnit, and WebApplicationFactory against a WireMock stand-in for the API) don't need Docker.

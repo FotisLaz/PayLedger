@@ -17,9 +17,7 @@ namespace PayLedger.IntegrationTests;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest")
-        .WithEnvironment("MSSQL_PID", "Developer")
-        .Build();
+    private MsSqlContainer? _sql;
 
     public TestClock Clock { get; } = new();
 
@@ -31,12 +29,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         TestProvider.AcceptCharges(Provider);
-        await _sql.StartAsync(TestContext.Current.CancellationToken);
+        _sql = await SqlServerStartup.StartAsync(
+            () => new MsSqlBuilder(SqlServerStartup.Image).WithEnvironment("MSSQL_PID", "Developer").Build(),
+            TestContext.Current.TestCollection?.TestCollectionDisplayName ?? "unknown",
+            SqlServerStartup.ReportToStepSummary,
+            TestContext.Current.CancellationToken);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        var connectionString = new SqlConnectionStringBuilder(_sql.GetConnectionString()) { InitialCatalog = "PayLedger" };
+        var connectionString = new SqlConnectionStringBuilder(_sql!.GetConnectionString()) { InitialCatalog = "PayLedger" };
 
         builder.UseEnvironment("Testing");
         builder.UseSetting("Database:ConnectionString", connectionString.ConnectionString);
@@ -86,7 +88,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await base.DisposeAsync();
         Provider.Dispose();
-        await _sql.DisposeAsync();
+        if (_sql is not null)
+        {
+            await _sql.DisposeAsync();
+        }
     }
 }
 
