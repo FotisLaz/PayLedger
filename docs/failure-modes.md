@@ -54,9 +54,10 @@ What the system does when a dependency or a client misbehaves, and the test that
 - The API retries for about 86 seconds. The dashboard's login waits up to 120 seconds in Azure (`Api:LoginTimeout`), so the first sign-in is slow but works.
 - Someone who is already signed in gets "The PayLedger API isn't answering. Try again in a moment." after 15 seconds. A transfer that is sent again keeps its Idempotency-Key.
 - If the database still isn't back, the API answers 503 `database-unavailable` with `Retry-After`.
+- A deploy's migrate job waits the same way, so it doesn't fail because nobody used the dashboard before it.
 - `/health/live` stays 200, and in Azure it's the only probe, so the platform doesn't restart an API that is waiting for SQL.
 
-**Tests:** `DatabaseUnavailableTests.Login_succeeds_once_a_paused_database_has_resumed`, `Database_that_stays_paused_gets_a_503_while_liveness_stays_200`, `Unreachable_database_gets_a_503_and_readiness_reports_it`, `ConnectionRetryTests.Default_retries_wait_at_least_86_seconds_for_a_paused_database`, `LoginTests.Login_waits_for_the_api_only_as_long_as_the_login_timeout`.
+**Tests:** `DatabaseUnavailableTests.Login_succeeds_once_a_paused_database_has_resumed`, `Database_that_stays_paused_gets_a_503_while_liveness_stays_200`, `Unreachable_database_gets_a_503_and_readiness_reports_it`, `ConnectionRetryTests.Default_retries_wait_at_least_86_seconds_for_a_paused_database`, `DatabaseMigratorTests.Migrate_waits_for_a_paused_database_to_resume`, `LoginTests.Login_waits_for_the_api_only_as_long_as_the_login_timeout`.
 
 ## Azure SQL's free allowance is used up
 
