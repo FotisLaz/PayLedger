@@ -9,6 +9,7 @@ using PayLedger.Api.Errors;
 using PayLedger.Api.OpenApi;
 using PayLedger.Api.Outbox;
 using PayLedger.Api.Paging;
+using PayLedger.Api.Proxies;
 using PayLedger.Api.RateLimiting;
 using PayLedger.Api.Reconciliation;
 using PayLedger.Api.Telemetry;
@@ -31,6 +32,7 @@ builder.Services
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddInfrastructure();
+builder.Services.AddTrustedProxies();
 builder.Services.AddDemoAuth();
 builder.Services.AddPayLedgerRateLimiting();
 builder.Services.AddScoped<OptimisticRetry>();
@@ -43,6 +45,9 @@ builder.Services.AddOutboxDispatcher();
 builder.Services.AddDepositRecovery();
 
 var app = builder.Build();
+
+// First, so everything after it sees the caller's address and scheme instead of the proxy's.
+app.UseForwardedHeaders();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
