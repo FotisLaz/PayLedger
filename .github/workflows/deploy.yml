@@ -1,0 +1,204 @@
+name: Deploy
+
+# Deploys a commit that CI has already passed on main. A push to main gets here through CI, never directly. Running it by
+# hand with an older sha is the rollback: its images still exist, so nothing is built again (docs/runbook.md).
+#
+# The logs of this repository are public. Nothing here prints a token or a secret.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit sha on main whose CI run passed
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: payledger
+  REGISTRY: ghcr.io/fotislaz
+
+jobs:
+  commit:
+    # Skipped until infra/bootstrap.sh has run and its client id is set. A pull request's CI run never deploys.
+    if: >-
+      vars.AZURE_CLIENT_ID != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Pick the commit
+        id: pick
+        env:
+          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Not a full commit sha."; exit 1; }
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=success" --jq .total_count)
+          [ "$passed" -gt 0 ] || { echo "::error::CI has no successful run on main for $SHA."; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Deploying $SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  images:
+    needs: commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ needs.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+
+      - name: Sign in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+
+      # One tag per commit and no "latest". A tag that exists is never built again, so it always means the same image.
+      - name: Build and push what's missing
+        run: |
+          build() {
+            local image="$REGISTRY/$1:$SHA" answer
+            if answer=$(docker manifest inspect "$image" 2>&1); then
+              echo "$image exists."
+              return
+            fi
+            # A package that doesn't exist yet is "denied" or "unknown". Anything else is a real problem.
+            grep -qiE 'unknown|not found|denied' <<< "$answer" || { echo "::error::$answer"; exit 1; }
+            docker build --file "$2" --tag "$image" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$SHA" .
+            if [ "$1" = payledger-web ]; then
+              docker run --detach --name web-check --publish 127.0.0.1:8082:8080 --env Api__BaseUrl=http://localhost:9 "$image"
+              WEB_IMAGE="$image" tools/smoke/web-smoke.sh http://localhost:8082
+              docker rm --force web-check
+            fi
+            docker push "$image"
+          }
+          build payledger-api src/PayLedger.Api/Dockerfile
+          build payledger-fakeprovider tools/FakeProvider/Dockerfile
+          build payledger-web src/PayLedger.Web/Dockerfile
+
+  deploy:
+    needs: [commit, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Only main can use this environment, and a person approves each run. Its name is part of the subject Azure accepts.
+    environment: azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SHA: ${{ needs.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+
+      # Masked from here on, because resource ids in the what-if output contain them. They are identifiers, not secrets.
+      - name: Sign in to Azure
+        env:
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+        run: |
+          echo "::add-mask::$TENANT_ID"
+          echo "::add-mask::$SUBSCRIPTION_ID"
+          token=$(curl --silent --show-error --fail --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$token"
+          # Only the subject. It has to match the one infra/bootstrap.sh printed.
+          jq -rn --arg token "$token" '$token | split(".")[1] | gsub("-"; "+") | gsub("_"; "/")
+            | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | "sub: " + .sub'
+          az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID" --federated-token "$token" --output none
+          az account set --subscription "$SUBSCRIPTION_ID"
+          az config set extension.dynamic_install_allow_preview=true --only-show-errors
+          az extension add --name containerapp --allow-preview true --only-show-errors
+
+      # Azure pulls without signing in, so a private package would only fail later, as a job that never starts.
+      - name: Check that the images are public
+        run: |
+          for name in payledger-api payledger-fakeprovider payledger-web; do
+            docker manifest inspect "$REGISTRY/$name:$SHA" > /dev/null \
+              || { echo "::error::$name isn't public. Change it once under GitHub, Packages, $name, Package settings."; exit 1; }
+          done
+
+      - name: Preview the platform
+        run: |
+          # From the second deploy on, the preview could show the telemetry key.
+          connection=$(az resource show --resource-group "$RESOURCE_GROUP" --name payledger-telemetry \
+            --resource-type Microsoft.Insights/components --query properties.ConnectionString --output tsv 2> /dev/null || true)
+          if [ -n "$connection" ]; then
+            echo "::add-mask::$connection"
+            echo "::add-mask::$(sed -E 's/.*InstrumentationKey=([^;]*).*/\1/' <<< "$connection")"
+          fi
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/platform.bicep --parameters imageTag="$SHA"
+
+      - name: Deploy the platform
+        run: >-
+          az deployment group create --resource-group "$RESOURCE_GROUP" --name platform
+          --template-file infra/platform.bicep --parameters imageTag="$SHA" --output none
+
+      # The old version keeps serving while this runs, so a migration has to work with both versions.
+      - name: Migrate the database
+        run: tools/deploy/run-job.sh payledger-migrate migrate
+
+      - name: Preview the apps
+        env:
+          ALERTS_ENABLED: ${{ vars.ALERTS_ENABLED == 'true' }}
+        run: >-
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/apps.bicep
+          --parameters imageTag="$SHA" alertsEnabled="$ALERTS_ENABLED"
+
+      - name: Deploy the apps
+        env:
+          ALERTS_ENABLED: ${{ vars.ALERTS_ENABLED == 'true' }}
+        run: >-
+          az deployment group create --resource-group "$RESOURCE_GROUP" --name apps --template-file infra/apps.bicep
+          --parameters imageTag="$SHA" alertsEnabled="$ALERTS_ENABLED" --output none
+
+      - name: Smoke test the API
+        run: tools/deploy/run-job.sh payledger-smoke smoke
+
+      # The address stays out of the public log, because every bot that finds it keeps the Web app awake.
+      - name: Smoke test the dashboard
+        run: |
+          url=$(az deployment group show --resource-group "$RESOURCE_GROUP" --name apps --query properties.outputs.webUrl.value --output tsv)
+          echo "::add-mask::$url"
+          echo "::add-mask::${url#https://}"
+          WEB_IMAGE="$REGISTRY/payledger-web:$SHA" tools/smoke/web-smoke.sh "$url"
+
+      - name: Check the .NET runtime of the running images
+        run: tools/deploy/check-runtime.sh 10.0.16
+
+      - name: Remember this commit as the last good one
+        run: az group update --name "$RESOURCE_GROUP" --set "tags.lastGoodSha=$SHA" --output none
+
+      - name: How to go back
+        if: failure()
+        run: |
+          good=$(az group show --name "$RESOURCE_GROUP" --query tags.lastGoodSha --output tsv || true)
+          if [ -n "$good" ]; then
+            echo "::error::The deploy failed and nothing was rolled back. The last good version: gh workflow run deploy.yml -f sha=$good"
+          else
+            echo "::error::The deploy failed and there is no earlier version. Stop the apps as in docs/runbook.md, 'Stop everything'."
+          fi
