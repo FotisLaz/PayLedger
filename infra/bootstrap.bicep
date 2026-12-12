@@ -52,7 +52,9 @@ resource operatorAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// Contributor can't assign roles, so a compromised workflow can't give itself the secrets or anything outside this group.
+// Contributor can't assign roles or change the vault's permission model, and it ends at this group. Inside the group it
+// can do almost anything: it deploys the code that runs as the api and migrate identities, so it can read their secrets.
+// What limits the workflow is who can sign in: only a run on main that a person approved (ADR 0015).
 resource deployAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(resourceGroup().id, deployObjectId, contributorRoleId)
   properties: {
