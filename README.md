@@ -236,7 +236,7 @@ This runs for a limited time only, on a free Azure account, so there is no live 
 
 Three Container Apps (only the dashboard is public), Azure SQL's free serverless database, a Key Vault and Log Analytics. Everything scales to zero, and the expected cost is 0.00 to 0.03 EUR a month. To run it on your own account, with the repository name in `infra/common.sh`, the registry in the Bicep files and `deploy.yml` changed to yours:
 
-1. `az login`, `gh auth login`, then `infra/bootstrap.sh <alert-email> [region]`. It asks before each change and creates the identities, the vault with its secrets, a 1 EUR budget and the sign-in for GitHub.
+1. `az login`, `gh auth login`, then `infra/bootstrap.sh <alert-email> [region]`. It asks before each change and creates the identities, the vault with its secrets, a 1 EUR budget and the sign-in for GitHub. A free subscription may need another region than the default, `northeurope`: the script checks that the database can be created there before it creates anything, and stops if not. Mine needed `swedencentral`. Pass the same region on every run.
 2. In GitHub, create the environment `azure` (deployments from main only, you as required reviewer) and set the three variables the script prints.
 3. `infra/what-if.sh` shows what a deploy would create.
 4. Push to main. When CI passes, the Deploy workflow builds the images and waits for your approval. Before you approve the first one, set the three packages to public, once. Public can't be undone.
