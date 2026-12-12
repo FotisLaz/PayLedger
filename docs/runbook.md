@@ -127,16 +127,19 @@ The budget only sends email, about once a day. It stops nothing. An app that doe
 
 ## Stop everything
 
-Container Apps has no "stop", but a deactivated revision runs nothing.
+`az containerapp` has no "stop", but [the API behind it does](https://learn.microsoft.com/en-us/rest/api/resource-manager/containerapps/container-apps/stop?view=rest-resource-manager-containerapps-2025-07-01). Stop the Web app first, so that nobody wakes the others.
 
 ```sh
 for app in payledger-web payledger-api payledger-fakeprovider; do
-  REV=$(az containerapp revision list -g $RG -n $app --query "[?properties.active].name | [0]" -o tsv | tr -d '\r')
-  az containerapp revision deactivate -g $RG -n $app --revision $REV
+  ID=$(az containerapp show -g $RG -n $app --query id -o tsv | tr -d '\r')
+  az resource invoke-action --action stop --ids $ID --api-version 2025-07-01 --output none
+  az containerapp replica list -g $RG -n $app --query "length(@)" -o tsv
 done
 ```
 
-To start an app again, `az containerapp revision list -g $RG -n <app> --all -o table` shows its revisions, and `az containerapp revision activate -g $RG -n <app> --revision <name>` starts one.
+The last number has to become 0 for each app. To start them again, run the same loop with `--action start`. Do that before the next deploy, because its smoke run needs all three.
+
+I don't deactivate the revision instead: Microsoft describes that [for multiple revision mode](https://learn.microsoft.com/en-us/azure/container-apps/revisions#revision-modes), and these apps run in single revision mode.
 
 ## Roll back a deploy
 
