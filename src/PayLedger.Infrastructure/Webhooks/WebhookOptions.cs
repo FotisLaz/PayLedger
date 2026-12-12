@@ -7,7 +7,7 @@ public sealed class WebhookOptions
     // Hosts that may use plain http and resolve to internal addresses. Empty unless a local setup sets it.
     public string[] InsecureHostAllowlist { get; init; } = [];
 
-    // A subscription created at startup when set. Only the compose setup sets it, for the FakeProvider subscriber.
+    // A subscription for the FakeProvider's subscriber endpoint. Compose sets it on the API, Azure on the migrate job.
     public DemoSubscriberOptions DemoSubscriber { get; init; } = new();
 }
 

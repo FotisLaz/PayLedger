@@ -15,6 +15,12 @@ public sealed class DatabaseOptions
 
     public string? DemoUserPassword { get; init; }
 
+    // The database user the migrate command creates for the API's managed identity. Only the Azure job sets them.
+    [RegularExpression("^[A-Za-z0-9-]+$")]
+    public string? ApiUserName { get; init; }
+
+    public Guid? ApiUserClientId { get; init; }
+
     // How often, and with how long a wait at most, a failed connection or a transient Azure SQL error is retried.
     // Retrying itself can't be switched off: code that only works without it would then pass its tests.
     [Range(1, 20)]

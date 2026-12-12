@@ -46,6 +46,13 @@ builder.Services.AddDepositRecovery();
 
 var app = builder.Build();
 
+if (args is [DatabaseMigrator.Command])
+{
+    await app.Services.MigrateAndSeedAsync();
+    await app.DisposeAsync();
+    return;
+}
+
 // First, so everything after it sees the caller's address and scheme instead of the proxy's.
 app.UseForwardedHeaders();
 

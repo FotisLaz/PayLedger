@@ -63,14 +63,16 @@ public sealed class WebhookSubscription
                 nameof(url));
         }
 
-        ArgumentNullException.ThrowIfNull(secret);
-        if (secret.Length is < MinSecretLength or > MaxSecretLength || string.IsNullOrWhiteSpace(secret))
-        {
-            throw new ArgumentException($"A subscription secret is {MinSecretLength} to {MaxSecretLength} characters.", nameof(secret));
-        }
-
+        ThrowIfInvalidSecret(secret);
         var now = UtcClock.Now(timeProvider);
         return new WebhookSubscription(Guid.CreateVersion7(now), url.AbsoluteUri, secret, now);
+    }
+
+    // Every delivery from now on is signed with the new secret, the ones already waiting included.
+    public void ReplaceSecret(string secret)
+    {
+        ThrowIfInvalidSecret(secret);
+        Secret = secret;
     }
 
     public void Deactivate(TimeProvider timeProvider)
@@ -82,5 +84,14 @@ public sealed class WebhookSubscription
 
         IsActive = false;
         DeactivatedAt = UtcClock.Now(timeProvider);
+    }
+
+    private static void ThrowIfInvalidSecret(string secret)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        if (secret.Length is < MinSecretLength or > MaxSecretLength || string.IsNullOrWhiteSpace(secret))
+        {
+            throw new ArgumentException($"A subscription secret is {MinSecretLength} to {MaxSecretLength} characters.", nameof(secret));
+        }
     }
 }

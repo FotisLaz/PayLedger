@@ -53,6 +53,17 @@ public class WebhookSubscriptionTests
     }
 
     [Fact]
+    public void Replaced_secret_follows_the_same_rules()
+    {
+        var subscription = WebhookSubscription.Create(new Uri("https://hooks.example.com/"), Secret, _time);
+
+        subscription.ReplaceSecret("another-subscriber-secret-of-38-chars!");
+
+        Assert.Equal("another-subscriber-secret-of-38-chars!", subscription.Secret);
+        Assert.Throws<ArgumentException>(() => subscription.ReplaceSecret("too-short"));
+    }
+
+    [Fact]
     public void Generated_secrets_are_long_enough_and_different()
     {
         var first = WebhookSubscription.GenerateSecret();

@@ -56,6 +56,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<DevDataSeeder>();
+        services.AddScoped<DatabaseMigrator>();
         services.AddScoped<AccountQueries>();
         services.AddScoped<HistoryQueries>();
         services.AddScoped<LedgerReconciler>();
