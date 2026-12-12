@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 
 using Microsoft.AspNetCore.Hosting;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 using PayLedger.Api.Concurrency;
 using PayLedger.Api.Idempotency;
@@ -206,6 +208,60 @@ public class ConnectionRetryTests(ApiFactory factory)
         Assert.Equal(OptimisticRetry.MaxAttempts + 1, faults.Fired);
     }
 
+    // The most a transfer can run with the default limits: 4 conflicts, 6 dropped connections and the fifth conflict.
+    [Fact]
+    public async Task Transfer_runs_at_most_11_times_when_conflicts_and_dropped_connections_mix()
+    {
+        var defaults = new DatabaseOptions();
+        var faults = new FaultInjector();
+        await using var host = WithFaults(faults, defaults.MaxRetryCount);
+        var (alice, source, destination) = await ArrangeAsync(host);
+        using var _ = alice;
+
+        const int conflictsFirst = OptimisticRetry.MaxAttempts - 1;
+        faults.FailCommands(
+            sql => sql.Contains(EntryWrite, StringComparison.Ordinal),
+            exception: () => faults.Fired >= conflictsFirst && faults.Fired < conflictsFirst + defaults.MaxRetryCount
+                ? SqlFailures.Dropped()
+                : Deadlock());
+        var response = await alice.TransferAsync(TransfersApiTests.Body(source, destination, 10_00), TestLedger.NewKey());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(11, faults.Fired);
+        Assert.Equal(100_00, await host.BalanceAsync(source));
+    }
+
+    // Taking the claim happens before OptimisticRetry, so there EF Core's strategy is the only layer.
+    [Fact]
+    public async Task Deadlock_while_taking_the_claim_is_retried_by_the_execution_strategy()
+    {
+        var faults = new FaultInjector();
+        await using var host = WithFaults(faults);
+        var (alice, source, destination) = await ArrangeAsync(host);
+        using var _ = alice;
+
+        faults.FailCommands(sql => sql.Contains(ClaimWrite, StringComparison.Ordinal), once: true, Deadlock);
+        var response = await alice.TransferAsync(TransfersApiTests.Body(source, destination, 10_00), TestLedger.NewKey());
+
+        Assert.Equal(1, faults.Fired);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await AssertMovedOnceAsync(host, source, destination);
+    }
+
+    [Theory]
+    [InlineData("MaxRetryCount", "0")]
+    [InlineData("MaxRetryCount", "21")]
+    [InlineData("MaxRetryDelay", "00:00:00")]
+    [InlineData("MaxRetryDelay", "00:01:01")]
+    public void Retry_settings_outside_their_range_stop_startup(string setting, string value)
+    {
+        using var host = factory.WithWebHostBuilder(b => b.UseSetting($"Database:{setting}", value));
+
+        var error = Assert.Throws<OptionsValidationException>(() => host.Services);
+
+        Assert.Contains(setting, error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Every_run_of_the_work_starts_with_an_empty_change_tracker()
     {
@@ -281,9 +337,18 @@ public class ConnectionRetryTests(ApiFactory factory)
         Assert.Single(await host.OutboxMessagesMentioningAsync(source));
     }
 
-    private WebApplicationFactory<Program> WithFaults(FaultInjector faults) =>
-        factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
-            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(faults.Interceptors))));
+    // Without a retry count, the one from ApiFactory applies.
+    private WebApplicationFactory<Program> WithFaults(FaultInjector faults, int? retries = null) =>
+        factory.WithWebHostBuilder(b =>
+        {
+            if (retries is { } count)
+            {
+                b.UseSetting("Database:MaxRetryCount", count.ToString(CultureInfo.InvariantCulture));
+            }
+
+            b.ConfigureTestServices(services =>
+                services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(faults.Interceptors)));
+        });
 
     private sealed class RetryProbe(ExecutionStrategyDependencies dependencies, int maxRetryCount, TimeSpan maxRetryDelay)
         : SqlServerRetryingExecutionStrategy(dependencies, maxRetryCount, maxRetryDelay, errorNumbersToAdd: null)
