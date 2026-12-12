@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using PayLedger.Api.Telemetry;
 using PayLedger.Core.Outbox;
@@ -67,6 +69,40 @@ public class OutboxPendingTests(ApiFactory factory)
         await monitor.RefreshAsync(_ct);
 
         Assert.Empty(metrics.Observe(Gauge));
+    }
+
+    // The Azure alerts read this line, so its wording is part of the contract with infra/apps.bicep.
+    [Fact]
+    public async Task Outbox_backlog_is_logged_once_a_minute_however_often_it_is_counted()
+    {
+        var logs = new CapturingLoggerProvider();
+        await using var host = factory.WithWebHostBuilder(b => b
+            .UseSetting("Telemetry:OutboxPendingInterval", "01:00:00")
+            .ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+        var monitor = host.Services.GetRequiredService<OutboxPendingMonitor>();
+        using var metrics = new MetricCapture(host.Services);
+        await ObserveAsync(metrics);
+
+        try
+        {
+            for (var i = 0; i < 5; i++)
+            {
+                await monitor.RefreshAsync(_ct);
+            }
+
+            var firstMinute = Lines();
+            factory.Clock.Advance(TimeSpan.FromMinutes(1));
+            await monitor.RefreshAsync(_ct);
+
+            Assert.Equal(1, firstMinute);
+            Assert.Equal(2, Lines());
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+
+        int Lines() => logs.For<OutboxPendingMonitor>().Count(l => l.Message.StartsWith("Outbox backlog: ", StringComparison.Ordinal));
     }
 
     private static long Stage(IReadOnlyList<MetricPoint> points, string stage) =>
