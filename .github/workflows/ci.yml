@@ -30,6 +30,11 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build
 
+      - name: Check the Bicep files
+        run: |
+          az bicep install --version v0.49.2
+          tools/deploy/check-bicep.sh
+
       - name: Docker build api
         run: docker build -f src/PayLedger.Api/Dockerfile -t payledger-api:ci .
 
@@ -44,8 +49,7 @@ jobs:
       - name: Smoke test web image assets
         run: |
           docker run -d --name web-smoke -p 127.0.0.1:8082:8080 -e Api__BaseUrl=http://localhost:9 payledger-web:ci
-          for attempt in $(seq 1 30); do curl -sf http://localhost:8082/health/live > /dev/null && break; sleep 1; done
-          WEB_IMAGE=payledger-web:ci tools/smoke/check-web-assets.sh http://localhost:8082 /login
+          WEB_IMAGE=payledger-web:ci tools/smoke/web-smoke.sh http://localhost:8082
 
   # Runs each k6 script once with one VU, so an API change that breaks a script fails here. It records no numbers,
   # because a shared runner's timings mean nothing; the measured runs are in docs/performance.md.
@@ -72,6 +76,14 @@ jobs:
 
       - name: Start sql, api and fakeprovider
         run: $COMPOSE up -d --build --wait sql api fakeprovider
+
+      # The same migrate command and smoke script that run as jobs in Azure, in the same image.
+      - name: Smoke test the API
+        run: |
+          $COMPOSE run --rm --no-deps -T api migrate
+          docker run --rm --network plci_default --volume "$PWD/tools/smoke:/smoke:ro" \
+            --env API_URL=http://api:8080 --env DEMO_PASSWORD="$LOADTEST_DEMO_PASSWORD" \
+            mcr.microsoft.com/azurelinux/base/core:3.0 bash /smoke/api-smoke.sh
 
       - name: Seed a small history
         run: >-
