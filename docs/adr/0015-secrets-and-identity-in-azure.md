@@ -22,4 +22,4 @@ GitHub secrets lost because every redeploy would carry the values through a runn
 
 - Any Azure tenant can reach the SQL login, but only our two identities get in. I have no access either, unless I make myself admin for a while (runbook).
 - Azure doesn't check the client id in `CREATE USER`. A wrong one makes a user nobody can sign in as, and the smoke run has to notice. A new secret version needs a restart of the apps that use it. The runbook has the order for each one.
-- Tenant, subscription and client ids are GitHub variables. They show once in the public log, where the sign-in step lists its inputs, and are masked after that. They identify, they don't grant access.
+- Tenant, subscription and client ids are GitHub variables. The deploy job masks them in its first step, but GitHub prints a step's inputs before it runs, so that step shows them once in the public log. They identify, they don't grant access.

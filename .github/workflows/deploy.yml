@@ -110,12 +110,9 @@ jobs:
     env:
       SHA: ${{ needs.commit.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.commit.outputs.sha }}
-
-      # Masked from here on, because resource ids in the what-if output contain them. They are identifiers, not secrets.
-      - name: Sign in to Azure
+      # The what-if output and the next steps' inputs contain these ids. GitHub prints a step's env before the step runs,
+      # so this step still shows them once. They are identifiers, not secrets.
+      - name: Mask the Azure ids
         env:
           TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
@@ -123,6 +120,18 @@ jobs:
         run: |
           echo "::add-mask::$TENANT_ID"
           echo "::add-mask::$SUBSCRIPTION_ID"
+          echo "::add-mask::$CLIENT_ID"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+
+      - name: Sign in to Azure
+        env:
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+        run: |
           token=$(curl --silent --show-error --fail --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
           echo "::add-mask::$token"
