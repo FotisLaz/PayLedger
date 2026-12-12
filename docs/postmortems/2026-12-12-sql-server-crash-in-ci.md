@@ -39,7 +39,7 @@ The trade-offs:
 What lost:
 
 - **Limiting parallel starts:** 4 of the 5 would have crashed anyway.
-- **Pinning the image:** the reports cover CU9, CU10 and CU11, and two people saw it on the `ubuntu-22.04` image too. A pin would also hold back the image with a fix.
+- **Pinning the image:** #974 reports the crash on CU9, and #977 on CU10-GDR1 and on 17.0.5065.9, which is CU11. In #974 two people saw it on the `ubuntu-22.04` image too. A pin would also hold back the image with a fix.
 - **One SQL Server for all collections:** fewer starts, but the one start can still crash. `TransferContentionTests` reads a deadlock counter for the whole server, so it needs its own.
 
 ## Prevention
