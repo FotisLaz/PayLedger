@@ -8,7 +8,11 @@ What I record while PayLedger runs on Azure. It runs for a limited time on a fre
 |---|---|
 | First deploy | not yet |
 | Teardown | not yet |
-| Region | not yet |
+| Region | `swedencentral` |
+
+My free subscription can't create a serverless General Purpose database in `northeurope`, `westeurope` or `germanywestcentral`: "Provisioning is restricted in this region". The free offer needs that tier. `swedencentral` has it, with the same `AutoPause` behaviour at the free limit. `bootstrap.sh` found this in its SQL check, before it created anything. Its default is still `northeurope`, so every run needs the region: `infra/bootstrap.sh <alert-email> swedencentral`.
+
+The estimate below doesn't change. On 12 December 2026 the list prices for Container Apps were the same in `northeurope` and `swedencentral`. Log Analytics costs more there, 2.73 instead of 2.52 EUR per GB, but only after the first 5 GB a month, and the daily cap keeps it under that.
 
 ## First deploy
 
