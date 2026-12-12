@@ -22,4 +22,6 @@ Deploying directly on push lost because it wouldn't wait for CI. Pushing the ima
 
 - A deploy starts only after CI ends. CI tested the commit but not the exact image: the deploy builds again, and the base image could be newer by then. It checks the Web image's assets before the push, and the .NET runtime of the running images at the end.
 - The old version runs while migrations apply, and a rollback doesn't undo them. So a migration has to work with the version before it. New indexes on existing tables are built with `ONLINE = ON`; `OnlineIndexTests` fails otherwise.
+- The deploy prints each job's output with `az containerapp job logs show`. Only the `containerapp` extension has that command, and it has no stable version. So its version is pinned, it lives in a folder of its own, and every other command is the stable one built into `az`. If the extension breaks, a deploy loses the job output or stops before it changes anything.
+- The environment needs API version `2026-07-01`, the first stable one with the OpenTelemetry agent. Microsoft's page still calls the agent a preview, so it can change. Losing it would cost traces, not payments.
 - A failed smoke run doesn't roll back by itself. The run prints the command with the last good sha.
