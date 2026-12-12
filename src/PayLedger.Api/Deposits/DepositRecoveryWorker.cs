@@ -26,6 +26,8 @@ public sealed class DepositRecoveryWorker(
     public const string SpanName = "deposit recovery";
     public const string ApplySpanName = "deposit recovery apply";
 
+    private readonly OncePerMinute _logLine = new(timeProvider);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.Enabled)
@@ -116,14 +118,20 @@ public sealed class DepositRecoveryWorker(
         }
     }
 
-    // Feeds deposits_pending_overdue. A failed count leaves the gauge empty rather than showing an old number.
+    // Feeds deposits_pending_overdue. A failed count leaves the gauge empty rather than showing an old number. The same
+    // count goes to the log once a minute, zero included, because the Azure alerts read logs (docs/runbook.md).
     private async Task CountOverdueAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            metrics.DepositsOverdueCounted(await scope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
-                .CountOverdueAsync(options.Value.MinAge, cancellationToken));
+            var overdue = await scope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
+                .CountOverdueAsync(options.Value.MinAge, cancellationToken);
+            metrics.DepositsOverdueCounted(overdue);
+            if (_logLine.TryTake())
+            {
+                logger.LogInformation("Overdue deposits: {OverdueDeposits} still pending", overdue);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

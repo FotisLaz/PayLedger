@@ -5,7 +5,8 @@ using PayLedger.Infrastructure.Persistence;
 
 namespace PayLedger.Api.Telemetry;
 
-// Feeds outbox_pending. It counts once at startup and then on every interval, whether or not anything exports.
+// Feeds outbox_pending. It counts once at startup and then on every interval, whether or not anything exports. The same
+// count goes to the log once a minute, zero included, because the Azure alerts read logs (docs/runbook.md).
 public sealed class OutboxPendingMonitor(
     IServiceScopeFactory scopeFactory,
     PayLedgerMetrics metrics,
@@ -13,6 +14,8 @@ public sealed class OutboxPendingMonitor(
     TimeProvider timeProvider,
     ILogger<OutboxPendingMonitor> logger) : BackgroundService
 {
+    private readonly OncePerMinute _logLine = new(timeProvider);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(options.Value.OutboxPendingInterval, timeProvider);
@@ -34,7 +37,13 @@ public sealed class OutboxPendingMonitor(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            metrics.OutboxPendingCounted(await scope.ServiceProvider.GetRequiredService<OutboxStore>().CountPendingAsync(cancellationToken));
+            var pending = await scope.ServiceProvider.GetRequiredService<OutboxStore>().CountPendingAsync(cancellationToken);
+            metrics.OutboxPendingCounted(pending);
+            if (_logLine.TryTake())
+            {
+                logger.LogInformation(
+                    "Outbox backlog: {PendingMessages} messages and {PendingDeliveries} deliveries pending", pending.Messages, pending.Deliveries);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
