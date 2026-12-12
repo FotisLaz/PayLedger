@@ -39,6 +39,11 @@ public sealed class TransferExecutor(
                         return null;
                     }
 
+                    if (record.Response is { } committed)
+                    {
+                        return committed;
+                    }
+
                     outcome = await PostAsync(command, ct);
                     record.Complete(render(outcome), timeProvider);
                     return record.Response;

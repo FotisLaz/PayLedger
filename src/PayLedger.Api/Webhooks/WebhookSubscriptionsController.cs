@@ -49,14 +49,18 @@ public sealed class WebhookSubscriptionsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(ct => DeactivateAsync(id, ct), cancellationToken) ? NoContent() : NotFound();
+
+    private async Task<bool> DeactivateAsync(Guid id, CancellationToken cancellationToken)
     {
+        db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var subscription = await db.WebhookSubscriptions.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (subscription is null)
         {
-            return NotFound();
+            return false;
         }
 
         subscription.Deactivate(timeProvider);
@@ -72,6 +76,6 @@ public sealed class WebhookSubscriptionsController(
                 cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
-        return NoContent();
+        return true;
     }
 }

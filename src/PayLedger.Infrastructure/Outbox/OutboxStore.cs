@@ -44,8 +44,12 @@ public sealed class OutboxStore(PayLedgerDbContext db, TimeProvider timeProvider
         db.Database.SqlQueryRaw<PendingCounts>(CountPendingSql).SingleAsync(cancellationToken);
 
     // Claims due messages and turns each into one delivery per active subscription, all in one transaction, so a
-    // crash halfway leaves nothing behind and the message is simply claimed again. Returns how many it expanded.
-    public async Task<int> ExpandAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken)
+    // crash halfway leaves nothing behind and the message is simply claimed again. Returns how many it expanded. If the
+    // connection drops after the commit, the second run finds those messages processed, so they are never expanded twice.
+    public Task<int> ExpandAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(ct => ExpandOnceAsync(batchSize, lease, ct), cancellationToken);
+
+    private async Task<int> ExpandOnceAsync(int batchSize, TimeSpan lease, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

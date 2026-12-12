@@ -14,4 +14,12 @@ public sealed class DatabaseOptions
     public bool SeedDemoData { get; init; }
 
     public string? DemoUserPassword { get; init; }
+
+    // How often, and with how long a wait at most, a failed connection or a transient Azure SQL error is retried.
+    // Retrying itself can't be switched off: code that only works without it would then pass its tests.
+    [Range(1, 20)]
+    public int MaxRetryCount { get; init; } = 6;
+
+    [Range(typeof(TimeSpan), "00:00:00.001", "00:01:00")]
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
 }

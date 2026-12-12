@@ -341,11 +341,13 @@ public class ReconciliationTests(ApiFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
         var time = scope.ServiceProvider.GetRequiredService<TimeProvider>();
 
-        var transaction = await db.Database.BeginTransactionAsync(ct);
-        var source = await db.Accounts.SingleAsync(a => a.Id == sourceId, ct);
-        var destination = await db.Accounts.SingleAsync(a => a.Id == destinationId, ct);
-        db.LedgerTransactions.Add(Transfer.Post(source, destination, new Money(amount, Eur), time));
-        await db.SaveChangesAsync(ct);
+        var (transaction, _) = await db.HoldAsync(async () =>
+        {
+            var source = await db.Accounts.SingleAsync(a => a.Id == sourceId, ct);
+            var destination = await db.Accounts.SingleAsync(a => a.Id == destinationId, ct);
+            db.LedgerTransactions.Add(Transfer.Post(source, destination, new Money(amount, Eur), time));
+            return await db.SaveChangesAsync(ct);
+        });
 
         return new HeldTransfer(scope, transaction);
     }

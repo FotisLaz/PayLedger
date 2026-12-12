@@ -41,6 +41,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Testing");
         builder.UseSetting("Database:ConnectionString", connectionString.ConnectionString);
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
+
+        // The retrying strategy is the real one. Only its waits are short.
+        builder.UseSetting("Database:MaxRetryCount", "3");
+        builder.UseSetting("Database:MaxRetryDelay", "00:00:00.020");
         builder.UseSetting("Jwt:Issuer", "payledger-tests");
         builder.UseSetting("Jwt:Audience", "payledger-tests");
         builder.UseSetting("Jwt:SigningKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));

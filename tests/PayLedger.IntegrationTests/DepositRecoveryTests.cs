@@ -392,9 +392,9 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
         await using var firstScope = host.Services.CreateAsyncScope();
         var db = firstScope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
-        await using var held = await db.Database.BeginTransactionAsync(_ct);
-        var first = await firstScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
-            .ClaimAsync(5, TestRecovery.MinAge, TestRecovery.ClaimLease, _ct);
+        var (held, first) = await db.HoldAsync(() => firstScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
+            .ClaimAsync(5, TestRecovery.MinAge, TestRecovery.ClaimLease, _ct));
+        await using var _2 = held;
 
         await using var secondScope = host.Services.CreateAsyncScope();
         var second = await secondScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()

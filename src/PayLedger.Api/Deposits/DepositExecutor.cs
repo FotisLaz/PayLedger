@@ -138,6 +138,11 @@ public sealed class DepositExecutor(
                     return null;
                 }
 
+                if (record.Response is { } committed)
+                {
+                    return committed;
+                }
+
                 record.Complete(await work(ct), timeProvider);
                 return record.Response;
             },
