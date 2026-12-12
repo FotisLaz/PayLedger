@@ -50,8 +50,8 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
 }
 
 // Consumption only. The apps send OTLP to the environment's own agent, which takes traces and logs but no metrics.
-// The agent is only in the preview version of this API.
-resource environment 'Microsoft.App/managedEnvironments@2025-10-02-preview' = {
+// 2026-07-01 is the first stable version of this API with the agent.
+resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: names.environmentName
   location: location
   properties: {

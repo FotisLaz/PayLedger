@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Starts a Container Apps job, waits for it, prints its output, and fails if the job failed.
 #
-# Usage: RESOURCE_GROUP=payledger run-job.sh <job> <container>
+# Usage: RESOURCE_GROUP=payledger JOB_LOGS_EXTENSION_DIR=<folder> run-job.sh <job> <container>
+#
+# The folder holds the preview containerapp extension, which only the output needs. Without it the job still runs.
 set -euo pipefail
 
 job="${1:?usage: run-job.sh <job> <container>}"
@@ -21,7 +23,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   sleep 10
 done
 
-az containerapp job logs show --resource-group "$RESOURCE_GROUP" --name "$job" --execution "$execution" --container "$container" \
+AZURE_EXTENSION_DIR="${JOB_LOGS_EXTENSION_DIR:-}" az containerapp job logs show --resource-group "$RESOURCE_GROUP" --name "$job" --execution "$execution" --container "$container" \
   --tail 100 --format text || echo "No output from the job any more. It is also in Log Analytics, table ContainerAppConsoleLogs."
 
 echo "$execution: $status"
