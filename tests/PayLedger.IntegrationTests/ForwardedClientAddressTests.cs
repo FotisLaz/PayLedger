@@ -32,6 +32,20 @@ public class ForwardedClientAddressTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.TooManyRequests, aliceAgain);
     }
 
+    // The middleware checks every hop. The ingress alone gets the API only as far as the Web app's address.
+    [Fact]
+    public async Task Dashboard_users_share_one_limit_when_the_web_apps_address_is_not_trusted()
+    {
+        await using var host = CalledFrom(Ingress, trusted: $"{Ingress}/32");
+        using var client = host.CreateClient();
+
+        var alice = await LoginAsync(client, $"198.51.100.1, {WebApp}");
+        var bob = await LoginAsync(client, $"198.51.100.2, {WebApp}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, alice);
+        Assert.Equal(HttpStatusCode.TooManyRequests, bob);
+    }
+
     [Fact]
     public async Task Address_a_caller_wrote_in_front_of_its_own_is_ignored()
     {

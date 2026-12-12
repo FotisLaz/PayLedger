@@ -18,6 +18,25 @@ The commit, the CI and deploy run ids, and how long each step took.
 
 From the API job and the dashboard check, without addresses or ids.
 
+## Does the API see the browser's address?
+
+`trustedProxyNetwork` in `infra/apps.bicep` is an assumption (ADR 0019). After the first deploy:
+
+1. Sign in to the dashboard, wait a few minutes for the logs, and run this. It has to find nothing. A line names the address that is missing from the network.
+
+   ```kusto
+   ContainerAppConsoleLogs
+   | where ContainerAppName in ('payledger-api', 'payledger-web') and Log has 'Unknown proxy'
+   | project TimeGenerated, ContainerAppName, Log
+   ```
+
+2. No line also happens when the header never arrives, so test the limit itself. Enter a wrong password 11 times within a minute, until the dashboard says there were too many attempts. In the same minute, sign in from a phone on mobile data. That has to work, because it's another address.
+
+| Check | Result |
+|---|---|
+| No "Unknown proxy" line | not yet |
+| The phone can sign in while the laptop is limited | not yet |
+
 ## Azure SQL resume time
 
 Three measurements: let the database pause, sign in, and time it. The API's retries have to cover at least 1.5 times the slowest (ADR 0018).
