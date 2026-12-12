@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -6,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PayLedger.Core.Users;
 using PayLedger.Infrastructure;
 using PayLedger.Infrastructure.Persistence;
+using PayLedger.IntegrationTests.Support;
 
 namespace PayLedger.IntegrationTests;
 
@@ -28,6 +31,39 @@ public class DatabaseMigratorTests(ApiFactory factory)
         await Assert.ThrowsAnyAsync<Exception>(() => host.MigrateAndSeedAsync(_ct));
 
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.databases WHERE name = '{_database}'"));
+    }
+
+    // After idle, the deploy's migrate job is what wakes the database up, and it has no second run.
+    [Fact]
+    public async Task Migrate_waits_for_a_paused_database_to_resume()
+    {
+        await ScalarAsync($"CREATE DATABASE [{_database}]; SELECT 0");
+        var faults = new FaultInjector();
+        faults.OnConnect(() => faults.Fired < 2 ? SqlFailures.Create(SqlFailures.DatabasePaused) : null);
+        await using var host = WithDatabase("first-password", FirstSecret, faults, retries: 2);
+
+        await host.MigrateAndSeedAsync(_ct);
+
+        Assert.Equal(2, faults.Fired);
+        await using var scope = host.CreateAsyncScope();
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>().Database.GetPendingMigrationsAsync(_ct));
+    }
+
+    // Azure SQL stores an application's id as SQL Server casts it to binary. SQL Server itself has to agree with our
+    // byte order, because Azure doesn't check the id and a wrong one only shows up as a login that fails.
+    [Fact]
+    public async Task Api_user_sid_has_the_byte_order_of_sql_server()
+    {
+        var clientId = Guid.Parse("01234567-89ab-cdef-1032-547698badcfe");
+        await using var connection = new SqlConnection(ConnectionString("master"));
+        await connection.OpenAsync(_ct);
+        await using var command = new SqlCommand(
+            $"SELECT CONVERT(varchar(34), CAST(CAST('{clientId}' AS uniqueidentifier) AS varbinary(16)), 1)", connection);
+
+        var sid = (string)(await command.ExecuteScalarAsync(_ct))!;
+
+        Assert.Equal("0x67452301AB89EFCD1032547698BADCFE", sid);
+        Assert.Contains($"WITH SID = {sid}, TYPE = E;", ApiDatabaseUser.CreateScript("payledger-api", clientId), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -69,13 +105,14 @@ public class DatabaseMigratorTests(ApiFactory factory)
     }
 
     // The services without the web host, because the command exits before the host starts.
-    private ServiceProvider WithDatabase(string password, string subscriberSecret) => new ServiceCollection()
+    private ServiceProvider WithDatabase(
+        string password, string subscriberSecret, FaultInjector? faults = null, int retries = 1) => new ServiceCollection()
         .AddLogging()
         .AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Database:ConnectionString"] = ConnectionString(_database),
-                ["Database:MaxRetryCount"] = "1",
+                ["Database:MaxRetryCount"] = retries.ToString(CultureInfo.InvariantCulture),
                 ["Database:SeedDemoData"] = "true",
                 ["Database:DemoUserPassword"] = password,
                 ["Webhooks:InsecureHostAllowlist:0"] = "localhost",
@@ -84,6 +121,7 @@ public class DatabaseMigratorTests(ApiFactory factory)
             })
             .Build())
         .AddInfrastructure()
+        .ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(faults?.Interceptors ?? []))
         .BuildServiceProvider();
 
     private string ConnectionString(string database) =>

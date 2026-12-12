@@ -13,7 +13,8 @@ public sealed class DatabaseMigrator(
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        // EF Core creates a missing database, and on Azure that would be a paid one. This fails instead.
+        // EF Core creates a missing database, and on Azure that would be a paid one. This fails instead. EF Core opens the
+        // connection inside its execution strategy, so this also waits for a paused database to resume.
         await db.Database.OpenConnectionAsync(cancellationToken);
         await db.Database.CloseConnectionAsync();
 
