@@ -57,6 +57,7 @@ Time to the first answer from zero replicas, for the Web app and for an internal
 - Does an open dashboard tab keep the Web app awake?
 - Which addresses does the ingress call from?
 - Which signals reach Application Insights?
+- Does the stop operation in the runbook ("Stop everything") take every app to zero replicas, and does start bring it back?
 
 ## Cost
 
