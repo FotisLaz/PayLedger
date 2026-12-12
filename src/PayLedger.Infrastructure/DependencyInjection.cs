@@ -43,14 +43,20 @@ public static class DependencyInjection
         // EF Core logs a failed command or save at Error with SQL Server's message, which can hold row values: a
         // replayed Idempotency-Key is a duplicate key, and its value is in the message. Callers either handle these
         // errors or log them themselves without the message, so EF's own copy goes to Debug.
-        services.AddDbContext<PayLedgerDbContext>((sp, options) => options
-            .UseSqlServer(sp.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString)
-            .ConfigureWarnings(w => w.Log(
-                (CoreEventId.SaveChangesFailed, LogLevel.Debug),
-                (RelationalEventId.CommandError, LogLevel.Debug))));
+        services.AddDbContext<PayLedgerDbContext>((sp, options) =>
+        {
+            var database = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            options
+                .UseSqlServer(database.ConnectionString, sql => sql.EnableRetryOnFailure(
+                    database.MaxRetryCount, database.MaxRetryDelay, errorNumbersToAdd: null))
+                .ConfigureWarnings(w => w.Log(
+                    (CoreEventId.SaveChangesFailed, LogLevel.Debug),
+                    (RelationalEventId.CommandError, LogLevel.Debug)));
+        });
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<DevDataSeeder>();
+        services.AddScoped<DatabaseMigrator>();
         services.AddScoped<AccountQueries>();
         services.AddScoped<HistoryQueries>();
         services.AddScoped<LedgerReconciler>();

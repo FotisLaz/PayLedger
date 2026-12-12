@@ -1,5 +1,8 @@
 using System.Net;
 
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
 namespace PayLedger.Web.Tests.Host;
 
 public class LoginTests
@@ -93,5 +96,38 @@ public class LoginTests
 
         Assert.Contains("The PayLedger API isn't answering.", html);
         Assert.DoesNotContain("Exception", html);
+    }
+
+    [Fact]
+    public async Task Login_waits_for_the_api_only_as_long_as_the_login_timeout()
+    {
+        await using var web = new WebFactory();
+        web.Api.Answer(ApiStubs.TokenPath, ApiStubs.Json(200, new { }).WithDelay(TimeSpan.FromSeconds(20)));
+        await using var host = web.WithWebHostBuilder(b => b.UseSetting("Api:LoginTimeout", "00:00:01"));
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+
+        var login = browser.LogInAsync();
+
+        // Well under both the stub's 20 seconds and the default timeout of 10.
+        var html = await (await login.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken)).ReadHtmlAsync();
+        Assert.Contains("The PayLedger API isn't answering.", html);
+    }
+
+    [Fact]
+    public async Task Login_shows_that_the_database_is_unavailable()
+    {
+        await using var web = new WebFactory();
+        web.Api.Answer(ApiStubs.TokenPath, ApiStubs.Json(503, new
+        {
+            status = 503,
+            title = "The database isn't available right now.",
+            detail = "The database's free allowance for this month is used up. It's back on the 1st of next month.",
+        }));
+        var browser = web.CreateBrowser();
+
+        var html = await (await browser.LogInAsync()).ReadHtmlAsync();
+
+        Assert.Contains("The database isn't available right now.", html);
+        Assert.Contains("It's back on the 1st of next month.", html);
     }
 }

@@ -23,3 +23,7 @@ Status 422. The card provider refused the request with a 400, which it answers b
 Status 503 with `Retry-After`. The card provider timed out, kept failing, the circuit breaker is open, or it answered with a status that isn't a decline, such as 401, 403, 404, 409 or 422. Those come from a wrong URL or key, or from a charge that already exists for this deposit, so they are treated like an outage. The deposit stays Pending and no money moved. This response isn't stored. Retry with the same Idempotency-Key: the API asks the provider again for the same deposit with the same provider key, so the card can't be charged twice. A deposit older than 5 minutes is left to the recovery worker, so a retry then returns its current state without asking the provider.
 
 The Admin provider report (`GET /api/v1/reconciliation/provider`) answers 503 with this type too, without `Retry-After`, when the provider doesn't answer its listing or a lookup. It reports nothing then, because it can't tell a missing charge from an unknown one. Try again later.
+
+## database-unavailable
+
+Status 503 with `Retry-After`. The database couldn't be reached, or it was still resuming when the API's own retries ran out. This response isn't stored, and the client can't tell whether a commit went through. Retry with the same Idempotency-Key: the API either runs the request once or returns the response it stored. When the detail says the month's free allowance is used up, retrying doesn't help until the 1st of the next month.

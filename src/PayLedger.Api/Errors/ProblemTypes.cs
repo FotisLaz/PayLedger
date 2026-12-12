@@ -10,4 +10,5 @@ public static class ProblemTypes
     public const string IdempotencyKeyReuse = Base + "idempotency-key-reuse";
     public const string DepositRejected = Base + "deposit-rejected";
     public const string ProviderUnavailable = Base + "provider-unavailable";
+    public const string DatabaseUnavailable = Base + "database-unavailable";
 }

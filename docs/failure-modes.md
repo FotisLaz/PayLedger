@@ -26,11 +26,48 @@ What the system does when a dependency or a client misbehaves, and the test that
 **What fails:** SQL Server stops answering while a transfer is being saved.
 
 **What the system does:**
-- Before the commit: SQL Server rolls back the transaction, so no entry or balance changes. The API releases the claim and returns 500 ProblemDetails. A retry with the same key runs the transfer once.
-- After the commit, but before the API hears back: the client gets a 500, but the entries, the balances and the completed idempotency record were committed together. A retry with the same key replays the 201 and nothing moves twice.
+- A dropped connection or a transient Azure SQL error is retried inside the request first (next section). The rest of this one is about a database that stays away.
+- Before the commit: SQL Server rolls back the transaction, so no entry or balance changes. The API releases the claim and returns 503 `database-unavailable`, or 500 for a database error that isn't about the connection. A retry with the same key runs the transfer once.
+- After the commit, but before the API hears back: the client gets an error, but the entries, the balances and the completed idempotency record were committed together. A retry with the same key replays the 201 and nothing moves twice.
 - Down long enough that the claim can't be released either: the key answers 409 until its 30 second lease runs out. After that a retry takes the claim over and runs the transfer once.
 
 **Tests:** `TransferFailureTests.Transfer_is_rolled_back_when_the_database_fails_before_commit`, `Transfer_committed_before_the_connection_dropped_is_replayed_on_retry`, `Key_stays_in_progress_until_the_lease_expires_when_the_database_is_down`.
+
+## Connection drops during a request
+
+**What fails:** Azure SQL moves the database or a network link breaks, and a connection drops before a commit, or after it but before the answer arrives.
+
+**What the system does:** the work runs again inside the same request, from an empty change tracker, up to 6 times (ADR 0018). The client gets one normal answer.
+- Dropped before the commit: nothing was saved, and the second run does the work.
+- Dropped after the commit: the second run finds what the first one saved. A transfer or deposit returns its stored response, a provider webhook finds its event already stored, and the outbox finds its messages already expanded.
+- Conflicts and deadlocks are counted across those runs, so a transfer still gives up with 409 after 5 of them. With 6 dropped connections in between, its work runs at most 11 times.
+- A deadlock outside that loop, such as while taking the claim, is retried by EF Core like a dropped connection.
+- Known gap: creating an account or a webhook subscription has no Idempotency-Key. If the answer to its commit is lost, the client gets a 500 although the row was saved. No money moves.
+
+**Tests:** `ConnectionRetryTests.Transfer_whose_connection_drops_before_the_commit_runs_again_and_moves_money_once`, `Transfer_whose_connection_drops_after_the_commit_returns_the_stored_201_and_moves_money_once`, `Claim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Reclaim_that_committed_before_the_connection_dropped_goes_on_instead_of_blocking_its_key`, `Deposit_whose_connection_drops_after_both_commits_is_stored_and_charged_once`, `Provider_webhook_whose_connection_drops_credits_the_deposit_once`, `Deadlock_is_retried_by_optimistic_retry_only`, `Dropped_connection_does_not_give_a_conflicting_transfer_new_attempts`, `Transfer_runs_at_most_11_times_when_conflicts_and_dropped_connections_mix`, `Deadlock_while_taking_the_claim_is_retried_by_the_execution_strategy`, `Retry_settings_outside_their_range_stop_startup`, `Every_run_of_the_work_starts_with_an_empty_change_tracker`, `OutboxDispatcherTests.Expansion_whose_connection_drops_creates_each_delivery_once`.
+
+## Azure SQL is paused
+
+**What fails:** nobody used the dashboard for a while, so the free database paused. Its first logins fail with error 40613 until it has resumed, which takes about a minute.
+
+**What the system does:**
+- The API retries for about 86 seconds. The dashboard's login waits up to 120 seconds in Azure (`Api:LoginTimeout`), so the first sign-in is slow but works.
+- Someone who is already signed in gets "The PayLedger API isn't answering. Try again in a moment." after 15 seconds. A transfer that is sent again keeps its Idempotency-Key.
+- If the database still isn't back, the API answers 503 `database-unavailable` with `Retry-After`.
+- A deploy's migrate job waits the same way, so it doesn't fail because nobody used the dashboard before it.
+- `/health/live` stays 200, and in Azure it's the only probe, so the platform doesn't restart an API that is waiting for SQL.
+
+**Tests:** `DatabaseUnavailableTests.Login_succeeds_once_a_paused_database_has_resumed`, `Database_that_stays_paused_gets_a_503_while_liveness_stays_200`, `Unreachable_database_gets_a_503_and_readiness_reports_it`, `ConnectionRetryTests.Default_retries_wait_at_least_86_seconds_for_a_paused_database`, `DatabaseMigratorTests.Migrate_waits_for_a_paused_database_to_resume`, `LoginTests.Login_waits_for_the_api_only_as_long_as_the_login_timeout`.
+
+## Azure SQL's free allowance is used up
+
+**What fails:** the database used its 100,000 free vCore seconds. It stays paused until the 1st of the next month. It's configured to pause and never to continue as a paid database.
+
+**What the system does:** the API answers 503 at once, without retrying, and says the free allowance is used up and the database is back on the 1st. The dashboard shows that text. No data is lost. Nothing runs in the background until then: no outbox, no recovery, no reconciliation.
+
+The error number, 42119, comes from user reports. Microsoft's pages don't name it, and I can't trigger it safely. If it's another number, the user gets the generic "isn't available right now" after the retries.
+
+**Tests:** `DatabaseUnavailableTests.Used_up_free_allowance_gets_a_503_at_once_that_says_when_the_database_is_back`, `LoginTests.Login_shows_that_the_database_is_unavailable`.
 
 ## Reconciliation runs while transfers are in flight
 
@@ -127,6 +164,16 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **Tests:** `DepositRecoveryTests.Unknown_deposit_stays_pending_within_the_grace_period`, `Unknown_deposit_without_a_charge_id_is_failed_after_the_grace_period`, `Unknown_deposit_with_a_charge_id_stays_pending_past_the_grace_period`, `Late_charge_after_a_not_found_failure_never_credits`, `DepositRecoveryRetryTests.Retry_for_a_pending_deposit_older_than_the_minimum_age_returns_its_state_without_calling_the_provider` and `Retry_while_the_worker_holds_the_claim_does_not_call_the_provider` (both failed against the old executor), `Retry_after_the_worker_failed_the_deposit_returns_its_final_state_without_calling_the_provider`, `Replay_of_a_completed_first_request_after_recovery_returns_the_stored_response_without_calling_the_provider`, `ProviderReconciliationTests.Charge_that_appears_after_a_not_found_failure_is_a_status_mismatch`, `Deposit_the_provider_does_not_know_is_missing_at_the_provider`.
 
+## FakeProvider stops before it sends its webhook
+
+**What fails:** the FakeProvider keeps its charges in memory. If it crashes or a deploy replaces it in the 2 seconds between a charge and its webhook, both are gone. Scaling to zero doesn't cause this by itself, because an app stops 5 minutes after its last request.
+
+**What the system does:** the deposit has a charge id, so the recovery worker can't tell "the provider lost it" from "money moved". It leaves the deposit Pending, logs an error on each check and counts it as overdue. A person resolves it. I don't build a fix: a real provider doesn't forget charges.
+
+The Admin provider report also lists older, finished deposits as missing at the provider after the FakeProvider has stopped once. That is expected (runbook).
+
+**Tests:** `DepositRecoveryTests.Unknown_deposit_with_a_charge_id_stays_pending_past_the_grace_period`, `ProviderReconciliationTests.Deposit_the_provider_does_not_know_is_missing_at_the_provider`.
+
 ## Webhook arrives twice
 
 **What fails:** the provider sends the same event again, because our 200 got lost or because it retries on its own, sometimes concurrently.
@@ -139,9 +186,9 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** two webhook transactions lock the same rows in opposite orders and SQL Server kills one with error 1205. This happened with duplicate deliveries before the event id was written first; see the postmortem from 2026-12-04.
 
-**What the system does:** the write order prevents the known cycle: the event key is locked first, and only the one delivery that owns it goes on to lock the deposit and the accounts. If a deadlock happens anyway, `OptimisticRetry` treats it like a rowversion conflict: the victim's transaction is already rolled back, so it waits a jittered moment and runs again, up to 5 attempts. After that the webhook returns 503 and the provider delivers it again.
+**What the system does:** the write order prevents the known cycle: the event key is locked first, and only the one delivery that owns it goes on to lock the deposit and the accounts. If a deadlock happens anyway, `OptimisticRetry` catches it before EF Core's own retries see it and treats it like a rowversion conflict: the victim's transaction is already rolled back, so it waits a jittered moment and runs again, up to 5 attempts. After that the webhook returns 503 and the provider delivers it again.
 
-**Tests:** `ProviderWebhookTests.Parallel_deliveries_of_the_same_event_credit_once_without_touching_the_accounts`, which also asserts that no retry was needed.
+**Tests:** `ProviderWebhookTests.Parallel_deliveries_of_the_same_event_credit_once_without_touching_the_accounts`, which also asserts that no retry was needed. `ConnectionRetryTests.Deadlock_is_retried_by_optimistic_retry_only` covers the retry, on a transfer.
 
 ## Webhook has a bad signature
 
@@ -282,6 +329,18 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **Tests:** `TransferKeyStoreTests.Same_values_reuse_the_key_while_the_outcome_is_unknown`, `Same_values_after_a_definite_answer_was_seen_get_a_new_key`, `Key_expires_an_hour_after_it_was_made`, `NewTransferTests.Answer_that_arrives_while_the_circuit_is_down_keeps_the_key_for_the_same_values`, `Replayed_transfer_says_no_money_moved_again`. The disconnect is simulated through the circuit handler in bUnit; a real dropped WebSocket isn't automated.
 
+## Dashboard: the Web app scaled to zero
+
+**What fails:** nobody used the dashboard for 5 minutes, so Azure stopped its only replica. Sessions, the Data Protection keys and the transfer form's keys were in its memory.
+
+**What the system does:**
+- The next request starts a new replica, which takes a few seconds. Everyone has to sign in again. A login form that was already open fails its antiforgery check once and works after a reload.
+- **The key of an unknown transfer is gone.** If a transfer got no answer, and the user sends the same values again after the Web app stopped, it goes out with a new Idempotency-Key. If the first one did go through, money moves twice. Check the account's history before sending it again. I don't build a fix in this step (ADR 0016).
+
+The opposite also happens: a bot, or maybe a forgotten tab, keeps the Web app awake. All month that is 13.39 EUR after the free grant. During the trial credit the worst case is that the credit runs out and the apps stop. The runbook says how to find it and stop it.
+
+**Tests:** `TransferKeyStoreTests.Key_expires_an_hour_after_it_was_made` shows the same effect for a key that is too old. A new process having an empty store isn't tested.
+
 ## Dashboard: the BFF answers 401 in the WebAssembly page
 
 **What fails:** the account page runs in WebAssembly, which happens only after a full load with the runtime cached (ADR 0012), and its session is gone. The token expired, the user signed out in another tab, the Web app restarted (sessions live in its memory), or the API answers 401 to the BFF.
@@ -323,6 +382,8 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 **What fails:** many people sign in to the dashboard within a minute, or someone hammers the login form.
 
-**What the system does:** every login reaches the API from the Web app's IP, so the API's limit of 10 token requests a minute per IP applies to all dashboard users together. The 11th login in a minute gets "Too many sign-in attempts. Try again in N seconds." It also caps password guessing through the dashboard. Fixing it needs forwarded headers that the API trusts only from the Web app, which waits for the Container Apps ingress in Step 10 (ADR 0011).
+**What the system does:** the API allows 10 token requests a minute per address, and the 11th gets "Too many sign-in attempts. Try again in N seconds."
+- In Azure the gap is closed. The Web app passes on the browser's address, and the API believes it because it comes through a trusted proxy, so each browser has its own limit (ADR 0019).
+- In Compose it stays. No proxy is trusted there, so every login counts for the Web app's address and all dashboard users share one limit. Docker Desktop shows every browser as one address anyway.
 
-**Tests:** `LoginTests.Login_rate_limit_says_when_to_try_again`.
+**Tests:** `LoginTests.Login_rate_limit_says_when_to_try_again`, `ForwardedClientAddressTests.Two_dashboard_users_behind_trusted_proxies_get_separate_login_limits`, `Address_a_caller_wrote_in_front_of_its_own_is_ignored`, `Address_from_an_untrusted_proxy_is_ignored`, `ReverseProxyTests.Login_tells_the_api_the_address_the_trusted_ingress_saw`, `Login_ignores_the_address_an_untrusted_caller_claims`.

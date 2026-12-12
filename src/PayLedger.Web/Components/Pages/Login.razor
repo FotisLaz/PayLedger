@@ -56,7 +56,8 @@
 
     private async Task SignInAsync()
     {
-        var result = await AuthApi.CreateTokenAsync(Input.UserName, Input.Password, HttpContext.RequestAborted);
+        var result = await AuthApi.CreateTokenAsync(
+            Input.UserName, Input.Password, HttpContext.Connection.RemoteIpAddress, HttpContext.RequestAborted);
 
         // Never render the password back into the page.
         Input.Password = string.Empty;

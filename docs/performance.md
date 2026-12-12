@@ -1,6 +1,6 @@
 # Performance
 
-Step 9 load-tested the API's transfers and history with k6, looked for the bottleneck before changing anything, and made one change: transfers read their two accounts with a locking read (ADR 0013). Every number here comes from a run on this machine. Each table shows the median of 3 runs with the min and max next to it.
+Step 9 load-tested the API's transfers and history with k6, looked for the bottleneck before changing anything, and made one change: transfers read their two accounts with a locking read (ADR 0013). Every number here comes from a run on this machine. Each table shows the median of 3 runs with the min and max next to it. None of them come from Azure: Docker Desktop on a 16-thread desktop says nothing about a quarter of a vCPU and a serverless database.
 
 ## Setup and conditions
 

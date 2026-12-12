@@ -227,6 +227,27 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         Assert.Equal(overdue.Count, Assert.Single(metrics.Observe("deposits_pending_overdue")).Value);
     }
 
+    // The Azure alerts read this line, so its wording is part of the contract with infra/apps.bicep.
+    [Fact]
+    public async Task Overdue_deposits_are_logged_once_a_minute_however_often_they_are_counted()
+    {
+        var logs = new CapturingLoggerProvider();
+        using var provider = AcceptingProvider();
+        await using var host = factory.WithProvider(provider).WithWebHostBuilder(b =>
+            b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+
+        await host.RecoverAsync();
+        await host.RecoverAsync();
+        var firstMinute = Lines();
+        factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        await host.RecoverAsync();
+
+        Assert.Equal(1, firstMinute);
+        Assert.Equal(2, Lines());
+
+        int Lines() => logs.For<DepositRecoveryWorker>().Count(l => l.Message.StartsWith("Overdue deposits: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Late_charge_after_a_not_found_failure_never_credits()
     {
@@ -392,9 +413,9 @@ public sealed class DepositRecoveryTests(ApiFactory factory) : IDisposable
         factory.Clock.Advance(TestRecovery.MinAge + TimeSpan.FromSeconds(1));
         await using var firstScope = host.Services.CreateAsyncScope();
         var db = firstScope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
-        await using var held = await db.Database.BeginTransactionAsync(_ct);
-        var first = await firstScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
-            .ClaimAsync(5, TestRecovery.MinAge, TestRecovery.ClaimLease, _ct);
+        var (held, first) = await db.HoldAsync(() => firstScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()
+            .ClaimAsync(5, TestRecovery.MinAge, TestRecovery.ClaimLease, _ct));
+        await using var _2 = held;
 
         await using var secondScope = host.Services.CreateAsyncScope();
         var second = await secondScope.ServiceProvider.GetRequiredService<DepositRecoveryStore>()

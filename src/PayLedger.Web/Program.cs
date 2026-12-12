@@ -6,6 +6,7 @@ using PayLedger.Web.Api;
 using PayLedger.Web.Auth;
 using PayLedger.Web.Bff;
 using PayLedger.Web.Components;
+using PayLedger.Web.Proxies;
 using PayLedger.Web.Telemetry;
 using PayLedger.Web.Transfers;
 
@@ -19,6 +20,7 @@ builder.Services.AddRazorComponents()
     .AddAuthenticationStateSerialization();
 builder.Services.AddMudServices();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddTrustedProxies();
 builder.Services.AddDashboardAuth();
 builder.Services.AddApiClients();
 builder.Services.AddSingleton<TransferKeyStore>();
@@ -27,6 +29,9 @@ builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitCo
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+// First, so everything after it sees the browser's address and https instead of the proxy's.
+app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
 {

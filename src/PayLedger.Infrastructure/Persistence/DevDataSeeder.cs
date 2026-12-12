@@ -14,6 +14,10 @@ public sealed class DevDataSeeder(
     IOptions<DatabaseOptions> options,
     IOptions<WebhookOptions> webhookOptions)
 {
+    public const string SmokeUserName = "smoke";
+
+    private static readonly string[] DemoUserNames = ["alice", "bob", "admin", SmokeUserName];
+
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
         if (await db.Accounts.AnyAsync(cancellationToken) || await db.Users.AnyAsync(cancellationToken))
@@ -48,7 +52,29 @@ public sealed class DevDataSeeder(
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    // Runs whenever a demo subscriber is configured, even on a database that was seeded before, and creates it once.
+    // Adds the smoke run's own user, so its accounts and transfers stay out of the other users' history, and gives every
+    // demo user the configured password when that has changed.
+    public async Task SyncDemoUsersAsync(CancellationToken cancellationToken)
+    {
+        var password = options.Value.DemoUserPassword!;
+        var passwordHash = PasswordHasher.Hash(password);
+        var users = await db.Users.Where(u => DemoUserNames.Contains(u.UserName)).ToListAsync(cancellationToken);
+
+        foreach (var user in users.Where(u => !PasswordHasher.Verify(password, u.PasswordHash)))
+        {
+            user.ChangePasswordHash(passwordHash);
+        }
+
+        if (users.All(u => u.UserName != SmokeUserName))
+        {
+            db.Users.Add(User.Register(SmokeUserName, UserRole.Customer, passwordHash, timeProvider));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    // Runs whenever a demo subscriber is configured, even on a database that was seeded before. It creates the
+    // subscription once and afterwards only keeps its secret up to date.
     public async Task SeedDemoSubscriberAsync(CancellationToken cancellationToken)
     {
         var demo = webhookOptions.Value.DemoSubscriber;
@@ -58,12 +84,17 @@ public sealed class DevDataSeeder(
         }
 
         var url = demo.Url.AbsoluteUri;
-        if (await db.WebhookSubscriptions.AnyAsync(s => s.Url == url, cancellationToken))
+        var existing = await db.WebhookSubscriptions.Where(s => s.Url == url).ToListAsync(cancellationToken);
+        if (existing.Count == 0)
         {
-            return;
+            db.WebhookSubscriptions.Add(WebhookSubscription.Create(demo.Url, demo.Secret!, timeProvider));
         }
 
-        db.WebhookSubscriptions.Add(WebhookSubscription.Create(demo.Url, demo.Secret!, timeProvider));
+        foreach (var subscription in existing.Where(s => s.IsActive))
+        {
+            subscription.ReplaceSecret(demo.Secret!);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
     }
 
