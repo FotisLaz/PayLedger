@@ -48,5 +48,11 @@ public sealed class User
         return new User(Guid.CreateVersion7(now), normalized, role, passwordHash, now);
     }
 
+    public void ChangePasswordHash(string passwordHash)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+        PasswordHash = passwordHash;
+    }
+
     public static string NormalizeUserName(string userName) => userName.Trim().ToLowerInvariant();
 }
