@@ -12,8 +12,6 @@ namespace PayLedger.Web.Api;
 
 public static class ApiServiceCollectionExtensions
 {
-    private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(10);
-
     public static IServiceCollection AddApiClients(this IServiceCollection services)
     {
         services.AddOptions<ApiOptions>()
@@ -26,7 +24,7 @@ public static class ApiServiceCollectionExtensions
         services.AddHttpClient<AuthApiClient>((sp, client) =>
             {
                 client.BaseAddress = BaseUrl(sp);
-                client.Timeout = LoginTimeout;
+                client.Timeout = sp.GetRequiredService<IOptions<ApiOptions>>().Value.LoginTimeout;
             })
             .RedactLoggedHeaders(_ => true);
 
