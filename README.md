@@ -59,6 +59,12 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - Admin provider report: `GET /api/v1/reconciliation/provider?from=&to=` compares deposits with the provider's charges and lists charges missing on our side, deposits missing at the provider, and status, amount, currency or charge id mismatches. It only reports.
 - `deposits_pending_overdue` metric and one root `deposit recovery` span per worker run, with counts only.
 - FakeProvider: one charge per deposit id, lookups by reference and by time window, and `FAKEPROVIDER_WEBHOOK_DROP_RATE` to lose webhooks on purpose.
+- Dropped connections and transient Azure SQL errors are retried inside the request, in every environment. A transfer whose commit went through before the connection dropped returns its stored response (ADR 0018).
+- A database that stays away gets a 503 `database-unavailable` ProblemDetails, also when Azure SQL's free allowance for the month is used up.
+- Login limit per browser behind trusted proxies. `X-Forwarded-*` headers are ignored unless `ReverseProxy:TrustedNetworks` names the proxy (ADR 0019).
+- `dotnet PayLedger.Api.dll migrate` applies the migrations and the demo data and exits. It refuses to create a missing database.
+- Azure deployment in Bicep: Container Apps that scale to zero, Azure SQL's free offer with Entra-only sign-in, Key Vault, and alerts (ADR 0015 and 0016).
+- Deploy workflow with OIDC and no stored Azure credential. It deploys only commits that CI passed on main, by commit sha, and ends with a smoke run (ADR 0017).
 - Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
 - Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. On a hot account it cut the 409 rate from 49% to 41%, with no proven throughput gain and p95 25 ms worse. Uncontended transfers may be slightly slower, though that isn't proven (ADR 0013, [performance](docs/performance.md)).
 
@@ -79,7 +85,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
 
-Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmortems](docs/postmortems/) and [problem types](docs/problems.md).
+Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmortems](docs/postmortems/), [problem types](docs/problems.md), [runbook](docs/runbook.md) and [the Azure deployment](docs/deploy.md).
 
 ## Running locally
 
@@ -223,6 +229,20 @@ dotnet ef migrations add <Name> --project src/PayLedger.Infrastructure --startup
 ```
 
 Adding a migration doesn't connect to a database. For commands that do, set `PAYLEDGER_DESIGN_CONNECTION` to a connection string.
+
+## Deploy to Azure
+
+This runs for a limited time only, on a free Azure account, so there is no live URL here. [docs/deploy.md](docs/deploy.md) is for what I record while it runs, and [docs/runbook.md](docs/runbook.md) says how to operate it.
+
+Three Container Apps (only the dashboard is public), Azure SQL's free serverless database, a Key Vault and Log Analytics. Everything scales to zero, and the expected cost is 0.00 to 0.03 EUR a month. To run it on your own account, with the repository name in `infra/common.sh`, the registry in the Bicep files and `deploy.yml` changed to yours:
+
+1. `az login`, `gh auth login`, then `infra/bootstrap.sh <alert-email> [region]`. It asks before each change and creates the identities, the vault with its secrets, a 1 EUR budget and the sign-in for GitHub.
+2. In GitHub, create the environment `azure` (deployments from main only, you as required reviewer) and set the three variables the script prints.
+3. `infra/what-if.sh` shows what a deploy would create.
+4. Push to main. When CI passes, the Deploy workflow builds the images and waits for your approval. Before you approve the first one, set the three packages to public, once. Public can't be undone.
+5. Read the dashboard's address with the command in the runbook and sign in.
+
+`infra/teardown.sh` deletes everything again. `infra/teardown.sh --dry-run` only lists it.
 
 ## Load testing
 
