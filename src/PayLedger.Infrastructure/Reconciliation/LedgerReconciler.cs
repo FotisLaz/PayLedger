@@ -12,8 +12,12 @@ public sealed class LedgerReconciler(PayLedgerDbContext db, TimeProvider timePro
 
     // Every query runs in one SNAPSHOT transaction, so the counts and both lists describe the same committed state.
     // A transfer that is in flight, or commits halfway through the run, is either fully in that state or fully out of it.
-    public async Task<ReconciliationReport> RunAsync(CancellationToken cancellationToken)
+    public Task<ReconciliationReport> RunAsync(CancellationToken cancellationToken) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(RunOnceAsync, cancellationToken);
+
+    private async Task<ReconciliationReport> RunOnceAsync(CancellationToken cancellationToken)
     {
+        db.ChangeTracker.Clear();
         var checkedAt = timeProvider.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Snapshot, cancellationToken);
 

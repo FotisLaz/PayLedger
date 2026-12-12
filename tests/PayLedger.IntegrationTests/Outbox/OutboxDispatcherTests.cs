@@ -342,8 +342,9 @@ public class OutboxDispatcherTests(ApiFactory factory)
 
         await using var firstScope = factory.Services.CreateAsyncScope();
         var db = firstScope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
-        await using var held = await db.Database.BeginTransactionAsync(_ct);
-        var first = await firstScope.ServiceProvider.GetRequiredService<OutboxStore>().ClaimDeliveriesAsync(5, Lease, _ct);
+        var (held, first) = await db.HoldAsync(
+            () => firstScope.ServiceProvider.GetRequiredService<OutboxStore>().ClaimDeliveriesAsync(5, Lease, _ct));
+        await using var _ = held;
 
         await using var secondScope = factory.Services.CreateAsyncScope();
         var second = await secondScope.ServiceProvider.GetRequiredService<OutboxStore>().ClaimDeliveriesAsync(5, Lease, _ct);
@@ -439,6 +440,39 @@ public class OutboxDispatcherTests(ApiFactory factory)
         Assert.Contains(logs.For<OutboxDispatcher>(), l => l.Level == LogLevel.Error && l.Exception is SimulatedDatabaseFailure);
         Assert.Empty(requestsAfterFailure);
         Assert.Single(subscriber.RequestsFor(eventId));
+    }
+
+    // Before the commit, the new deliveries are in the change tracker when the attempt fails. Had the second attempt kept
+    // them, every event would be delivered twice. After the commit, the second attempt finds the messages processed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expansion_whose_connection_drops_creates_each_delivery_once(bool afterCommit)
+    {
+        const string deliveryWrite = "INSERT INTO [WebhookDeliveries]";
+        var faults = new FaultInjector();
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(faults.Interceptors))));
+        await using var subscriber = await TestSubscriber.StartAsync(factory);
+        var events = await host.EnqueueEventsAsync(3);
+
+        if (afterCommit)
+        {
+            faults.DropAfterCommitOf(deliveryWrite, SqlFailures.Dropped);
+        }
+        else
+        {
+            faults.FailCommands(sql => sql.Contains(deliveryWrite, StringComparison.Ordinal), once: true, SqlFailures.Dropped);
+        }
+
+        await host.ExpandAsync();
+
+        Assert.Equal(1, faults.Fired);
+        foreach (var eventId in events)
+        {
+            Assert.Single(await factory.DeliveriesAsync(eventId), d => d.SubscriptionId == subscriber.SubscriptionId);
+            Assert.NotNull((await factory.OutboxMessageAsync(eventId)).ProcessedAt);
+        }
     }
 
     [Fact]

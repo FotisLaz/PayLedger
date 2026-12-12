@@ -33,6 +33,12 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
             return new IdempotencyBegin.InProgress();
         }
 
+        // The insert committed, but the connection dropped before the answer, and running it again hit our own row.
+        if (existing.ClaimToken == claim.ClaimToken)
+        {
+            return new IdempotencyBegin.Claimed(existing);
+        }
+
         return existing.Evaluate(requestHash, timeProvider.GetUtcNow()) switch
         {
             IdempotencyDecision.Replay => new IdempotencyBegin.Replay(existing.Response!),
@@ -43,13 +49,12 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
         };
     }
 
-    // Tracked, so the caller can complete it in the same SaveChanges as its work. Null when another request took the claim over.
+    // Tracked, so the caller can complete it in the same SaveChanges as its work. Null when another request took the
+    // claim over. Already completed when this same claim committed and the connection dropped before the answer: the
+    // caller must then return the stored response instead of doing the work again.
     public Task<IdempotencyRecord?> FindClaimAsync(IdempotencyRecord claim, CancellationToken cancellationToken) =>
         db.IdempotencyRecords.SingleOrDefaultAsync(
-            r => r.UserId == claim.UserId
-                && r.Key == claim.Key
-                && r.ClaimToken == claim.ClaimToken
-                && r.Status == IdempotencyStatus.InProgress,
+            r => r.UserId == claim.UserId && r.Key == claim.Key && r.ClaimToken == claim.ClaimToken,
             cancellationToken);
 
     // Best effort and never cancelled by the caller: if this fails too, the claim expires after its lease.
@@ -82,10 +87,11 @@ public sealed class IdempotencyStore(PayLedgerDbContext db, TimeProvider timePro
         var previousToken = expired.ClaimToken;
         expired.Reclaim(timeProvider);
 
+        // Our own new token counts too: it's there when the update committed and the connection dropped before the answer.
         var updated = await db.IdempotencyRecords
             .Where(r => r.UserId == expired.UserId
                 && r.Key == expired.Key
-                && r.ClaimToken == previousToken
+                && (r.ClaimToken == previousToken || r.ClaimToken == expired.ClaimToken)
                 && r.Status == IdempotencyStatus.InProgress)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(r => r.ClaimToken, expired.ClaimToken).SetProperty(r => r.LockedUntil, expired.LockedUntil),
