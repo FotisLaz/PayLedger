@@ -14,10 +14,12 @@ Both apps run the forwarded headers middleware first in the pipeline and believe
 
 On a login the Web app sends the browser's address to the API as `X-Forwarded-For`. Each ingress adds the address it saw at the right end. So the Web app reads one entry and the API two: the Web app's own address and the browser's. Whatever the caller wrote stays further left and is never read.
 
+The middleware checks every hop. So the network has to hold both the ingress and the Web app's replica, or the API stops at the Web app's address. I use `100.100.0.0/16`, and that's an assumption: Microsoft [lists it as reserved](https://learn.microsoft.com/en-us/azure/container-apps/custom-virtual-networks) by Container Apps, but doesn't say that requests come from it.
+
 Limiting per user name lost because anyone could lock out a known user. A shared secret header between Web and API lost because the network already separates them: the API has no public address.
 
 ## Consequences
 
 - In Azure each browser gets its own login limit. In Compose the shared limit stays, because Docker Desktop shows every browser as one address anyway.
-- With the wrong network everyone shares one limit, as before. It doesn't allow spoofing. The API then logs the address of the proxy it didn't trust, and the Web smoke run fails because HSTS is missing.
+- With the wrong network everyone shares one limit, as before. It doesn't allow spoofing. The app then logs "Unknown proxy" with the address it didn't trust. If that's the ingress in front of the Web app, the Web smoke run fails too, because HSTS is missing. The API's side isn't covered by a smoke run, so `docs/deploy.md` has a check for the first deploy.
 - Everything inside the Container Apps environment is trusted to say who the caller is. Only our three apps and two jobs run there.

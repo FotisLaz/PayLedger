@@ -10,7 +10,7 @@ param imageRegistry string = 'ghcr.io/fotislaz'
 @description('Turns on the log alert rule, the only part of this deployment that costs money: about 0.55 EUR a month.')
 param alertsEnabled bool = false
 
-@description('Where requests come from inside a Container Apps environment. Only X-Forwarded headers from here are believed.')
+@description('Only X-Forwarded headers from this network are believed. It has to hold the ingress and the Web app replica, or the API stops at the address of the Web app. This range is an assumption: Microsoft lists it as reserved by Container Apps, but does not say that requests come from it. docs/deploy.md has the check for the first deploy.')
 param trustedProxyNetwork string = '100.100.0.0/16'
 
 param location string = resourceGroup().location
