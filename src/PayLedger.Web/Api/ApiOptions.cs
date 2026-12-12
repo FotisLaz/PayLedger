@@ -13,4 +13,10 @@ public sealed class ApiOptions
 
     [Required]
     public Uri? BaseUrl { get; init; }
+
+    // Longer where the API's database can be paused: then the first login waits for it to resume. Other calls keep the
+    // resilience handler's 15 seconds, because a transfer has to end inside the idempotency lease. The maximum stays
+    // under the 240 seconds after which the Azure ingress cuts a request.
+    [Range(typeof(TimeSpan), "00:00:01", "00:03:20")]
+    public TimeSpan LoginTimeout { get; init; } = TimeSpan.FromSeconds(10);
 }
