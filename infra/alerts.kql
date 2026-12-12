@@ -1,0 +1,27 @@
+// One row per problem that is open now. The rule looks back 24 hours and compares lines with the newest one, not with the
+// clock, so it still sees a problem after the API has gone to sleep.
+let console = ContainerAppConsoleLogs | where ContainerAppName == 'payledger-api' | project TimeGenerated, Log;
+let deadLettered = console
+    | where Log has 'is dead-lettered after'
+    | summarize Detail = strcat(count(), ' deliveries in the last 24 hours') by AlertName = 'Delivery dead-lettered';
+let backlog = console
+    | where Log has 'Outbox backlog: '
+    | parse Log with * 'Outbox backlog: ' Messages: long ' messages and ' Deliveries: long ' deliveries pending' *
+    | project TimeGenerated, Pending = Messages + Deliveries;
+let newestBacklog = toscalar(backlog | summarize max(TimeGenerated));
+let growing = backlog
+    | where TimeGenerated > newestBacklog - 30m
+    | summarize Lowest = min(Pending), (Start, First) = arg_min(TimeGenerated, Pending), (End, Last) = arg_max(TimeGenerated, Pending)
+    | where End - Start > 25m and Lowest > 0 and Last > First
+    | project AlertName = 'Outbox backlog growing', Detail = strcat('from ', First, ' to ', Last, ' in 30 minutes');
+let overdue = console
+    | where Log has 'Overdue deposits: '
+    | parse Log with * 'Overdue deposits: ' Overdue: long ' still pending' *
+    | project TimeGenerated, Overdue;
+let newestOverdue = toscalar(overdue | summarize max(TimeGenerated));
+let stuck = overdue
+    | where TimeGenerated > newestOverdue - 35m
+    | summarize Lowest = min(Overdue), Span = max(TimeGenerated) - min(TimeGenerated)
+    | where Lowest > 0 and Span > 30m
+    | project AlertName = 'Deposits overdue', Detail = strcat('at least ', Lowest, ' for 30 minutes');
+union deadLettered, growing, stuck
