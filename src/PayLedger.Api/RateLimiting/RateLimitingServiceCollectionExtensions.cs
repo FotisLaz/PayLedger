@@ -37,7 +37,8 @@ public static class RateLimitingServiceCollectionExtensions
                 return RateLimitPartition.GetFixedWindowLimiter(userId, _ => FixedWindow(limits.MoneyMovementPermitLimit, limits.MoneyMovementWindow));
             });
 
-            // Partitioned per client IP, because the caller isn't authenticated yet. Behind a proxy this needs forwarded headers.
+            // Partitioned per client IP, because the caller isn't authenticated yet. Behind a proxy it is the address the
+            // trusted proxies report (ADR 0019).
             options.AddPolicy(RateLimitPolicies.Token, context =>
             {
                 var limits = Limits(context);
