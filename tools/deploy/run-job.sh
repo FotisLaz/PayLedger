@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Starts a Container Apps job, waits for it, prints its output, and fails if the job failed.
+#
+# Usage: RESOURCE_GROUP=payledger run-job.sh <job> <container>
+set -euo pipefail
+
+job="${1:?usage: run-job.sh <job> <container>}"
+container="${2:?usage: run-job.sh <job> <container>}"
+: "${RESOURCE_GROUP:?Set RESOURCE_GROUP}"
+
+execution=$(az containerapp job start --resource-group "$RESOURCE_GROUP" --name "$job" --query name --output tsv | tr -d '\r')
+echo "Started $execution"
+
+# The job itself stops after 15 minutes.
+status=Running
+deadline=$((SECONDS + 1200))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  status=$(az containerapp job execution show --resource-group "$RESOURCE_GROUP" --name "$job" --job-execution-name "$execution" \
+    --query properties.status --output tsv | tr -d '\r')
+  case "$status" in Succeeded | Failed | Stopped | Degraded) break ;; esac
+  sleep 10
+done
+
+az containerapp job logs show --resource-group "$RESOURCE_GROUP" --name "$job" --execution "$execution" --container "$container" \
+  --tail 100 --format text || echo "No output from the job any more. It is also in Log Analytics, table ContainerAppConsoleLogs."
+
+echo "$execution: $status"
+[ "$status" = Succeeded ]
