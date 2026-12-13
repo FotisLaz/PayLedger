@@ -156,16 +156,12 @@ jobs:
               || { echo "::error::$name isn't public. Change it once under GitHub, Packages, $name, Package settings."; exit 1; }
           done
 
+      # Both previews show only which resources change. The full result prints what is there now, and that includes
+      # addresses. For the full one, run infra/what-if.sh on your own machine.
       - name: Preview the platform
-        run: |
-          # From the second deploy on, the preview could show the telemetry key.
-          connection=$(az resource show --resource-group "$RESOURCE_GROUP" --name payledger-telemetry \
-            --resource-type Microsoft.Insights/components --query properties.ConnectionString --output tsv 2> /dev/null || true)
-          if [ -n "$connection" ]; then
-            echo "::add-mask::$connection"
-            echo "::add-mask::$(sed -E 's/.*InstrumentationKey=([^;]*).*/\1/' <<< "$connection")"
-          fi
-          az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/platform.bicep --parameters imageTag="$SHA"
+        run: >-
+          az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/platform.bicep
+          --parameters imageTag="$SHA" --result-format ResourceIdOnly
 
       - name: Deploy the platform
         run: >-
@@ -181,7 +177,7 @@ jobs:
           ALERTS_ENABLED: ${{ vars.ALERTS_ENABLED == 'true' }}
         run: >-
           az deployment group what-if --resource-group "$RESOURCE_GROUP" --template-file infra/apps.bicep
-          --parameters imageTag="$SHA" alertsEnabled="$ALERTS_ENABLED"
+          --parameters imageTag="$SHA" alertsEnabled="$ALERTS_ENABLED" --result-format ResourceIdOnly
 
       - name: Deploy the apps
         env:
