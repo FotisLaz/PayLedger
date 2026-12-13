@@ -1,6 +1,6 @@
 # The Azure deployment
 
-What I record while PayLedger runs on Azure. It runs for a limited time on a free account, and GitHub deletes old run logs, so the output is copied here. ADRs 0015 to 0019 explain the design. The sections are empty until the first deploy and get filled in before the teardown.
+What I record while PayLedger runs on Azure. It runs for a limited time on a free account, and GitHub deletes old run logs, so the output is copied here. ADRs 0015 to 0020 explain the design. The sections are empty until the first deploy and get filled in before the teardown.
 
 ## When
 
@@ -56,6 +56,13 @@ Three measurements: let the database pause, sign in, and time it. The API's retr
 Time to the first answer from zero replicas, for the Web app and for an internal call that wakes the API or the FakeProvider.
 
 ## Things only Azure could answer
+
+- What is the database's real `autoPauseDelay`? I expect 60 minutes, and ADR 0020 has what a wake-up costs then. Not read yet.
+
+  ```sh
+  SQL=$(az sql server list -g payledger --query "[0].name" -o tsv | tr -d '\r')
+  az sql db show -g payledger -s $SQL -n payledger --query autoPauseDelay -o tsv
+  ```
 
 - Do all apps reach zero, and does SQL pause?
 - Does an open dashboard tab keep the Web app awake?
