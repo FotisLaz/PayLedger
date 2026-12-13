@@ -57,11 +57,11 @@ Time to the first answer from zero replicas, for the Web app and for an internal
 
 ## Things only Azure could answer
 
-- What is the database's real `autoPauseDelay`? I expect 60 minutes, and ADR 0020 has what a wake-up costs then. Not read yet.
+- What are the database's real `autoPauseDelay` and `minCapacity`? I expect 60 minutes and 0.5 vCore, and ADR 0020 has what a wake-up costs then. Not read yet.
 
   ```sh
   SQL=$(az sql server list -g payledger --query "[0].name" -o tsv | tr -d '\r')
-  az sql db show -g payledger -s $SQL -n payledger --query autoPauseDelay -o tsv
+  az sql db show -g payledger -s $SQL -n payledger --query "{delay:autoPauseDelay, minCapacity:minCapacity, freeLimit:useFreeLimit, atLimit:freeLimitExhaustionBehavior}" -o table
   ```
 
 - Do all apps reach zero, and does SQL pause?
