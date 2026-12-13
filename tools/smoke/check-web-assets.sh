@@ -11,14 +11,21 @@ set -euo pipefail
 
 base="${1:?usage: check-web-assets.sh <base-url> <path>...}"
 shift
-curl_args=(--silent --show-error)
+curl_args=()
 if [ -n "${COOKIE_JAR:-}" ]; then
   curl_args+=(--cookie "$COOKIE_JAR")
 fi
 
+# curl's own error names the host, and the deploy log is public. So a failure prints only the exit code and the path.
+get() {
+  local path="$1" code
+  shift
+  curl --silent "$@" "$base$path" || { code=$?; echo "FAIL curl exit $code on $path" >&2; return "$code"; }
+}
+
 failed=0
 for path in "$@"; do
-  html=$(curl "${curl_args[@]}" "$base$path")
+  html=$(get "$path" "${curl_args[@]}")
   assets=$(grep -oE '(src|href)="[^"]+\.(js|css)"' <<<"$html" | sed -E 's/^(src|href)="//; s/"$//' | sort -u || true)
   if [ -z "$assets" ]; then
     echo "FAIL $path references no scripts or stylesheets"
@@ -27,7 +34,7 @@ for path in "$@"; do
   fi
 
   for asset in $assets; do
-    status=$(curl "${curl_args[@]}" --output /dev/null --write-out '%{http_code}' "$base/$asset")
+    status=$(get "/$asset" "${curl_args[@]}" --output /dev/null --write-out '%{http_code}')
     echo "$status $path -> $asset"
     if [ "$status" != 200 ]; then
       failed=1
@@ -51,7 +58,7 @@ if [ -n "${WEB_IMAGE:-}" ]; then
       *.wasm) expected=application/wasm ;;
       *) expected=text/javascript ;;
     esac
-    result=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{content_type}' "$base/_framework/$name")
+    result=$(get "/_framework/$name" --output /dev/null --write-out '%{http_code} %{content_type}')
     echo "$result $WEB_IMAGE -> _framework/$name"
     if [[ "$result" != "200 $expected"* ]]; then
       failed=1
