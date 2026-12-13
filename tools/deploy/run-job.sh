@@ -23,8 +23,11 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   sleep 10
 done
 
+# The deploy log is public, and an exception in the job can name a host.
+hide_hosts() { sed -E 's/[A-Za-z0-9.-]+\.(azurecontainerapps\.io|database\.windows\.net|vault\.azure\.net)/<host>/g'; }
+
 AZURE_EXTENSION_DIR="${JOB_LOGS_EXTENSION_DIR:-}" az containerapp job logs show --resource-group "$RESOURCE_GROUP" --name "$job" --execution "$execution" --container "$container" \
-  --tail 100 --format text || echo "No output from the job any more. It is also in Log Analytics, table ContainerAppConsoleLogs."
+  --tail 100 --format text 2>&1 | hide_hosts || echo "No output from the job any more. It is also in Log Analytics, table ContainerAppConsoleLogs."
 
 echo "$execution: $status"
 [ "$status" = Succeeded ]

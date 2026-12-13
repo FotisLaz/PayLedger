@@ -25,7 +25,8 @@ field() { sed -nE "s/.*\"$1\":\"?([^\",}]*).*/\1/p" | head -n 1; }
 new_key() { echo "smoke-$(cat /proc/sys/kernel/random/uuid)"; }
 
 # call <method> <path> <token> [body] [idempotency key]: sets $status and $body. The token and the body go in through
-# curl's config on stdin, so a password never shows up in a process list.
+# curl's config on stdin, so a password never shows up in a process list. curl's own error names the host, and the deploy
+# log is public, so only its exit code is printed.
 call() {
   local method="$1" path="$2" token="$3" data="${4:-}" key="${5:-}" answer
   answer=$(
@@ -36,9 +37,12 @@ call() {
         echo 'header = "Content-Type: application/json"'
         echo "data = \"$(sed 's/\\/\\\\/g; s/"/\\"/g' <<<"$data")\""
       fi
-    } | curl --silent --show-error --max-time 240 --config - --request "$method" --dump-header "$headers" \
+    } | curl --silent --max-time 240 --config - --request "$method" --dump-header "$headers" \
       --write-out '\n%{http_code}' "$api$path"
-  ) || answer=$'\n000'
+  ) || {
+    echo "     curl exit $? on $method $path"
+    answer=$'\n000'
+  }
   status="${answer##*$'\n'}"
   body="${answer%$'\n'*}"
 }
@@ -79,8 +83,11 @@ balance_of() {
 }
 
 started=$SECONDS
-until [ "$(curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "${API_URL}/health/ready" || true)" = 200 ]; do
-  [ $((SECONDS - started)) -lt "$wake_seconds" ] || fail "/health/ready isn't 200 after $wake_seconds s"
+while true; do
+  code=0
+  status=$(curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "${API_URL}/health/ready") || code=$?
+  [ "$status" != 200 ] || break
+  [ $((SECONDS - started)) -lt "$wake_seconds" ] || fail "/health/ready isn't 200 after $wake_seconds s: $status, curl exit $code"
   sleep 2
 done
 ok "/health/ready is 200 after $((SECONDS - started)) s"
