@@ -63,7 +63,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - A database that stays away gets a 503 `database-unavailable` ProblemDetails, also when Azure SQL's free allowance for the month is used up.
 - Login limit per browser behind trusted proxies. `X-Forwarded-*` headers are ignored unless `ReverseProxy:TrustedNetworks` names the proxy (ADR 0019).
 - `dotnet PayLedger.Api.dll migrate` applies the migrations and the demo data and exits. It refuses to create a missing database.
-- Azure deployment in Bicep: Container Apps that scale to zero, Azure SQL's free offer with Entra-only sign-in, Key Vault, and alerts (ADR 0015 and 0016).
+- Azure deployment in Bicep: Container Apps that scale to zero, Azure SQL's free offer with Entra-only sign-in, Key Vault, and alerts (ADR 0015, 0016 and 0020).
 - Deploy workflow with OIDC and no stored Azure credential. It deploys only commits that CI passed on main, by commit sha, and ends with a smoke run (ADR 0017).
 - Load tests with k6 for transfers (spread and one hot account) and history, against a separate compose project with seeded data, plus a CI job that runs each script once.
 - Transfers read their accounts with a locking read, so they don't start from a version another transfer is replacing. On a hot account it cut the 409 rate from 49% to 41%, with no proven throughput gain and p95 25 ms worse. Uncontended transfers may be slightly slower, though that isn't proven (ADR 0013, [performance](docs/performance.md)).
