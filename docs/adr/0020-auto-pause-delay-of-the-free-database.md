@@ -27,7 +27,7 @@ The same could happen with another property, so I compared all of them with the 
 | `minCapacity` | not set | 0.5 | not set; the list's default is 0.5 |
 | `zoneRedundant` | not set | false | not set; it's off unless asked for |
 
-One vCore stays, because under load it can use the allowance only half as fast as two. At idle both cost the same. The [FAQ](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier-faq) only names a maximum of 4, and the list offers `AutoPause` at the free limit for `GP_S_Gen5_1`. If Azure refuses it anyway, I use the sample's 2.
+One vCore stays, because it matches the formula below. The [FAQ](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier-faq) only names a maximum of 4, and the list offers `AutoPause` at the free limit for `GP_S_Gen5_1`. If Azure refuses it anyway, I use the sample's 2 and recompute the numbers.
 
 Setting 60 lost: it changes nothing if that's the default, and it fails the same way if it isn't. `BillOverUsage` lost because the database could then cost money. A paid serverless database, where I could choose 15, lost for the same reason.
 
