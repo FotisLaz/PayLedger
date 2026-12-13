@@ -21,16 +21,24 @@ Nothing before the deploy caught it:
 - The Bicep build and lint passed.
 - `infra/what-if.sh` and the preview step in the deploy both listed the database as a resource to create, without an error.
 
-I don't know the real default yet. The [serverless page](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview) says 60 minutes for General Purpose.
+I haven't seen the real delay yet, because the database doesn't exist. Two sources say the default is 60 minutes: the [serverless page](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview), and Azure's own list for the region. I read it on 13 December with `az sql db list-editions --location swedencentral --edition GeneralPurpose --service-objective GP_S_Gen5_1`:
+
+```json
+"supportedAutoPauseDelay": { "default": 60, "minValue": 15, "maxValue": 10080, "stepSize": 1, "unit": "Minutes", "doNotPauseValue": -1 }
+```
+
+The list allows 15, so it doesn't show the free offer's stricter rule either.
 
 ## Fix
 
-The line is gone, so Azure picks the default. `useFreeLimit: true` and `freeLimitExhaustionBehavior: 'AutoPause'` stay. ADR 0020 has the new numbers for what a wake-up costs.
+The line is gone, so Azure picks the default. `useFreeLimit: true` and `freeLimitExhaustionBehavior: 'AutoPause'` stay.
+
+I also compared every other property with the sample. `minCapacity: 0.5` and `zoneRedundant: false` aren't in it and only repeated defaults, so they're gone too. One difference is left: 1 vCore instead of the sample's 2. ADR 0020 has the comparison, the reason, and the new numbers for what a wake-up costs.
 
 Only the next deploy can prove it, because build, lint and what-if passed with the mistake in the file too.
 
 ## Prevention
 
-- A comment in `platform.bicep` says why the delay isn't set.
+- `platform.bicep` sets only properties that Microsoft's sample for the free offer sets, and a comment says why.
 - A clean what-if isn't proof that a deploy works. It shows what would change, and here it didn't show that Azure would refuse a value.
 - The real delay gets read from the database after the deploy and goes into `docs/deploy.md`, instead of being taken from a page.
