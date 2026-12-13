@@ -104,8 +104,8 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
   }
 
   // The free offer. When the month's allowance runs out, the database pauses until the 1st and never costs anything.
-  // Without useFreeLimit the same database is a paid one, so both lines stay explicit. There is no autoPauseDelay,
-  // because the free offer accepts only its own default (ADR 0020).
+  // Without useFreeLimit the same database is a paid one, so both lines stay explicit. The free offer refuses some
+  // values that a paid database accepts, so only what Microsoft's own sample sets is set here (ADR 0020).
   resource database 'databases' = {
     name: databaseName
     location: location
@@ -113,10 +113,8 @@ resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
     properties: {
       useFreeLimit: true
       freeLimitExhaustionBehavior: 'AutoPause'
-      minCapacity: json('0.5')
       maxSizeBytes: 34359738368
       requestedBackupStorageRedundancy: 'Local'
-      zoneRedundant: false
     }
   }
 }
