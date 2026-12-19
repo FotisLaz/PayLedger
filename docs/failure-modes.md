@@ -48,16 +48,17 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 ## Azure SQL is paused
 
-**What fails:** nobody used the dashboard for a while, so the free database paused. Its first logins fail with error 40613 until it has resumed, which takes about a minute.
+**What fails:** nobody used the dashboard for 15 minutes after the API stopped, so the free database paused (ADR 0021). On Azure its first logins don't fail: they wait. The first query worked about 61 seconds after the first try, in two measurements.
 
 **What the system does:**
-- The API retries for about 86 seconds. The dashboard's login waits up to 120 seconds in Azure (`Api:LoginTimeout`), so the first sign-in is slow but works.
-- Someone who is already signed in gets "The PayLedger API isn't answering. Try again in a moment." after 15 seconds. A transfer that is sent again keeps its Idempotency-Key.
-- If the database still isn't back, the API answers 503 `database-unavailable` with `Retry-After`.
+- SqlClient keeps trying inside one connection open for up to 100 seconds in Azure (`Connect Timeout`, ADR 0022). The dashboard's login waits up to 3 minutes (`Api:LoginTimeout`) and says so on the page, so the first sign-in is slow but works.
+- If a 40613 does arrive, EF retries it for about 86 seconds (ADR 0018).
+- Someone who is already signed in gets "The PayLedger API isn't answering. Try again in a moment." after 15 seconds; "Dashboard: the API and the database sleep while a user is signed in" has the details.
+- If the database still isn't back after 100 seconds, the API answers 503 `database-unavailable` with `Retry-After`.
 - A deploy's migrate job waits the same way, so it doesn't fail because nobody used the dashboard before it.
 - `/health/live` stays 200, and in Azure it's the only probe, so the platform doesn't restart an API that is waiting for SQL.
 
-**Tests:** `DatabaseUnavailableTests.Login_succeeds_once_a_paused_database_has_resumed`, `Database_that_stays_paused_gets_a_503_while_liveness_stays_200`, `Unreachable_database_gets_a_503_and_readiness_reports_it`, `ConnectionRetryTests.Default_retries_wait_at_least_86_seconds_for_a_paused_database`, `DatabaseMigratorTests.Migrate_waits_for_a_paused_database_to_resume`, `LoginTests.Login_waits_for_the_api_only_as_long_as_the_login_timeout`.
+**Tests:** `DatabaseUnavailableTests.Login_waits_inside_one_connection_open_for_a_database_that_comes_back`, `Login_gets_a_503_once_the_connect_timeout_runs_out_for_a_database_that_stays_away`, `Login_succeeds_once_a_paused_database_has_resumed`, `Database_that_stays_paused_gets_a_503_while_liveness_stays_200`, `Unreachable_database_gets_a_503_and_readiness_reports_it`, `ConnectionRetryTests.Default_retries_wait_at_least_86_seconds_for_a_paused_database`, `DatabaseMigratorTests.Migrate_waits_for_a_paused_database_to_resume`, `LoginTests.Login_waits_for_the_api_only_as_long_as_the_login_timeout`, `Login_page_says_the_first_sign_in_can_be_slow_where_the_database_can_pause`, `AzureTimeoutTests`.
 
 ## Azure SQL's free allowance is used up
 
@@ -340,6 +341,18 @@ The Admin provider report also lists older, finished deposits as missing at the 
 The opposite also happens: a bot, or maybe a forgotten tab, keeps the Web app awake. All month that is 13.39 EUR after the free grant. During the trial credit the worst case is that the credit runs out and the apps stop. The runbook says how to find it and stop it.
 
 **Tests:** `TransferKeyStoreTests.Key_expires_an_hour_after_it_was_made` shows the same effect for a key that is too old. A new process having an empty store isn't tested.
+
+## Dashboard: the API and the database sleep while a user is signed in
+
+**What fails:** the user is still signed in and the Web app is awake, but the API stopped about 7.5 minutes after its last request and the database 15 minutes after that. The next click wakes both: about 15 to 30 seconds for the API, then about a minute for the database.
+
+**What the system does:**
+- Each call waits 5 seconds and is tried 3 times. After 15 seconds the page says "The PayLedger API isn't answering. Try again in a moment." with its trace id.
+- A transfer has written nothing yet: the API reads the account before it claims the key, and that read is what waits. The cancelled call reaches the API (Azure logged such calls as 499), and SqlClient stops waiting for it. The form keeps the Idempotency-Key, so Send again is safe.
+- If the API went on anyway and its claim was taken over by the retry, its token no longer matches and it moves nothing. Money moves once.
+- The wake-up goes on without the user: the API's background workers keep connecting. Trying again works once both are up, about a minute and a half after the first click. A few failed calls don't open the circuit breaker, which needs 100 calls.
+
+**Tests:** `PageTests.Api_that_wakes_up_after_the_first_click_answers_the_next_one`, `Slow_api_shows_that_it_is_not_answering`, `IdempotencyTests.Transfer_whose_claim_is_taken_over_while_it_waits_for_a_connection_moves_money_once`, `Transfer_whose_claim_is_taken_over_after_it_read_the_claim_moves_money_once`, `NewTransferTests.Retry_after_no_answer_sends_the_same_idempotency_key`.
 
 ## Dashboard: the BFF answers 401 in the WebAssembly page
 
