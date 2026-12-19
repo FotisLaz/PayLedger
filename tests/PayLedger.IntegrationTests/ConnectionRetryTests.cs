@@ -304,8 +304,8 @@ public class ConnectionRetryTests(ApiFactory factory)
         Assert.True(strategy.RetriesOnFailure);
     }
 
-    // EF Core adds 5 seconds to each wait for the error a paused database answers with, so the defaults cover more than
-    // the minute a resume takes.
+    // EF Core adds 5 seconds to each wait for 40613, the error a paused database can answer with. On Azure a resume
+    // arrived as a wait inside one open instead, which the connect timeout covers (ADR 0022).
     [Fact]
     public async Task Default_retries_wait_at_least_86_seconds_for_a_paused_database()
     {

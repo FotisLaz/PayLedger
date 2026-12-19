@@ -18,8 +18,9 @@ using PayLedger.IntegrationTests.Support;
 
 namespace PayLedger.IntegrationTests;
 
-// Azure SQL pauses when it's idle and refuses logins while it resumes. Once the month's free allowance is used up, it
-// refuses them until the 1st.
+// Azure SQL pauses when it's idle. While it resumes, Azure held the login until SqlClient's connect timeout ran out
+// (ADR 0022); the tests with error 40613 cover what EF retries if that error does arrive. Once the month's free
+// allowance is used up, the database refuses logins until the 1st.
 [Collection(ApiCollection.Name)]
 public class DatabaseUnavailableTests(ApiFactory factory)
 {

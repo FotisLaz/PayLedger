@@ -33,7 +33,8 @@ public class DatabaseMigratorTests(ApiFactory factory)
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.databases WHERE name = '{_database}'"));
     }
 
-    // After idle, the deploy's migrate job is what wakes the database up, and it has no second run.
+    // After idle, the deploy's migrate job is what wakes the database up, and it has no second run. On Azure its connect
+    // timeout covers the resume (ADR 0022); this covers a 40613 that EF retries.
     [Fact]
     public async Task Migrate_waits_for_a_paused_database_to_resume()
     {
