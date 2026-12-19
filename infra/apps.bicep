@@ -98,7 +98,7 @@ resource api 'Microsoft.App/containerApps@2025-01-01' = {
             { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
             {
               name: 'Database__ConnectionString'
-              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=payledger;Authentication=Active Directory Managed Identity;User Id=${apiIdentity.properties.clientId};Encrypt=True;Connect Timeout=30'
+              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=payledger;Authentication=Active Directory Managed Identity;User Id=${apiIdentity.properties.clientId};Encrypt=True;Connect Timeout=${names.sqlConnectTimeoutSeconds}'
             }
             { name: 'Jwt__SigningKey', secretRef: names.secretNames.jwtSigningKey }
             // The trailing slash matters: paths are resolved relative to it.
@@ -181,8 +181,8 @@ resource web 'Microsoft.App/containerApps@2025-01-01' = {
           env: [
             { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
             { name: 'Api__BaseUrl', value: apiUrl }
-            // Longer than the API's retries for a database that is resuming, about 86 seconds (ADR 0018).
-            { name: 'Api__LoginTimeout', value: '00:02:00' }
+            // Longer than the API needs to start and then wait for a resuming database (ADR 0022).
+            { name: 'Api__LoginTimeout', value: '00:03:00' }
             { name: 'ReverseProxy__TrustedNetworks__0', value: trustedProxyNetwork }
           ]
         }

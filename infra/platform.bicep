@@ -157,7 +157,7 @@ resource migrateJob 'Microsoft.App/jobs@2025-01-01' = {
           env: [
             {
               name: 'Database__ConnectionString'
-              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${migrateIdentity.properties.clientId};Encrypt=True;Connect Timeout=30'
+              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${migrateIdentity.properties.clientId};Encrypt=True;Connect Timeout=${names.sqlConnectTimeoutSeconds}'
             }
             { name: 'Database__ApiUserName', value: apiIdentity.name }
             { name: 'Database__ApiUserClientId', value: apiIdentity.properties.clientId }
