@@ -2,9 +2,11 @@
 @layout AuthLayout
 @attribute [AllowAnonymous]
 @using System.ComponentModel.DataAnnotations
+@using Microsoft.Extensions.Options
 @inject AuthApiClient AuthApi
 @inject SessionStore Sessions
 @inject NavigationManager Navigation
+@inject IOptions<ApiOptions> ApiOptions
 
 @* Static SSR: a plain form post with an antiforgery token, so the API token is handled on the server only. *@
 <PageTitle>Sign in · PayLedger</PageTitle>
@@ -34,9 +36,18 @@
         <ValidationMessage For="() => Input.Password" />
         <button type="submit">Sign in</button>
     </EditForm>
+
+    @if (SlowSignInMinutes is { } minutes)
+    {
+        <p class="login-note">The first sign-in after a quiet period can take up to @minutes minutes while the database wakes up. Don't reload the page.</p>
+    }
 </div>
 
 @code {
+    // A login timeout this long is only set where the database can pause (Azure). A reload during the wait would
+    // start it again and use up one of the sign-in attempts.
+    private static readonly TimeSpan SlowSignInThreshold = TimeSpan.FromMinutes(1);
+
     private ApiProblem? _problem;
     private TimeSpan? _retryAfter;
 
@@ -51,6 +62,9 @@
 
     [SupplyParameterFromQuery]
     private bool Expired { get; set; }
+
+    private int? SlowSignInMinutes =>
+        ApiOptions.Value.LoginTimeout > SlowSignInThreshold ? (int)Math.Ceiling(ApiOptions.Value.LoginTimeout.TotalMinutes) : null;
 
     protected override void OnInitialized() => Input ??= new LoginInput();
 

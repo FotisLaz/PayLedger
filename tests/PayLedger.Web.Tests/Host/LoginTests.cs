@@ -114,6 +114,31 @@ public class LoginTests
     }
 
     [Fact]
+    public async Task Login_page_says_the_first_sign_in_can_be_slow_where_the_database_can_pause()
+    {
+        await using var web = new WebFactory();
+        await using var host = web.WithWebHostBuilder(b => b.UseSetting("Api:LoginTimeout", "00:03:00"));
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+
+        var html = await browser.GetHtmlAsync("/login");
+
+        Assert.Contains("The first sign-in after a quiet period can take up to 3 minutes", html);
+        Assert.Contains("reload the page", html);
+    }
+
+    [Fact]
+    public async Task Login_page_has_no_slow_sign_in_note_with_the_default_timeout()
+    {
+        await using var web = new WebFactory();
+        var browser = web.CreateBrowser();
+
+        var html = await browser.GetHtmlAsync("/login");
+
+        Assert.Contains("Sign in", html);
+        Assert.DoesNotContain("quiet period", html);
+    }
+
+    [Fact]
     public async Task Login_shows_that_the_database_is_unavailable()
     {
         await using var web = new WebFactory();
