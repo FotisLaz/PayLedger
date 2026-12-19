@@ -16,7 +16,7 @@ Retrying -2 in our own strategy lost: it can't tell an open from a command excep
 
 ## Consequences
 
-- A database that is really down gets a 503 after up to 100 seconds instead of 30. Errors the server sends still come at once: in a test, a login error came back after 0.0 seconds, so a used-up allowance (42119) still gets its 503 right away.
+- A database that is really down gets a 503 after up to 100 seconds instead of 30. Errors the server sends still come at once: in a test, a login error came back after 0.0 seconds, so I expect a used-up allowance (42119) to get its 503 right away; I couldn't trigger 42119.
 - Signed-in pages keep their 15 seconds. After a pause the first click says the API isn't answering, and a later one works (`docs/failure-modes.md`).
 - Compose and the tests keep the defaults. `AzureTimeoutTests` checks the Bicep numbers against the measured ones.
 - ADR 0018's retries still cover what EF does see: dropped connections, deadlocks, and 40613 if it ever comes.
