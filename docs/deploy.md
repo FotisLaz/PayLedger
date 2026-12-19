@@ -34,22 +34,29 @@ From the API job and the dashboard check, without addresses or ids.
    | project TimeGenerated, ContainerAppName, Log
    ```
 
-2. No line also happens when the header never arrives, so test the limit itself. Enter a wrong password 11 times within a minute, until the dashboard says there were too many attempts. In the same minute, sign in from a phone on mobile data. That has to work, because it's another address.
+2. No line also happens when the header never arrives, so test the limit itself. Enter a wrong password 11 times within a minute, until the dashboard says there were too many attempts. In the same minute, sign in from a second address. That has to work. Open the second login form before you start, because the limit lasts only until the minute is over. A phone on the laptop's hotspot doesn't count: it has the laptop's public address.
 
-| Check | Result |
+| Check | Result (14 December) |
 |---|---|
-| No "Unknown proxy" line | not yet |
-| The phone can sign in while the laptop is limited | not yet |
+| No "Unknown proxy" line | None in the API or the Web app since the first deploy. Both log that line at Debug, so it would show. |
+| A second address can sign in while the laptop is limited | Yes. A Tor Browser window got "Invalid user name or password" 5.5 seconds after the laptop's 429, with about 28 seconds of the laptop's minute left. |
+| Same address, same limit (control) | Yes. A phone on the laptop's hotspot got the 429 too, 11.5 seconds after the laptop. |
+
+An earlier try with the phone came 98 seconds after the laptop's minute had ended, so it showed nothing. The addresses themselves aren't in any log.
 
 ## Azure SQL resume time
 
-Three measurements: let the database pause, sign in, and time it. The API's retries have to cover at least 1.5 times the slowest (ADR 0018).
+Let the database pause, sign in once, and time it. The connect timeout has to cover at least 1.5 times the slowest (ADR 0022). Resume counts from the API's first connection attempt.
 
-| Run | Resume | Sign-in in total |
-|---|---|---|
-| 1 | | |
-| 2 | | |
-| 3 | | |
+| Run | Day | Azure says resumed | First query | Sign-in on the server |
+|---|---|---|---|---|
+| 1 | 14 December | after 42 s | after 61 s | 30.6 s, but I had reloaded during the wait: 84.4 s from the first press |
+| 2 | 19 December | after 46.5 s | after 60.6 s | 80.2 s, one press |
+| 3 | after this fix | | | |
+
+Both times one connection failed with -2 after the 30 second connect timeout, and no 40613 arrived. Run 2's token request waited 47.6 seconds behind other connections in SqlClient's pool. The postmortem of 19 December has the details.
+
+The database paused 15.2, 15.7 and 15.9 minutes after the API stopped (13 December 18:42:34 to 18:57:47, 14 December 18:58:06 to 19:13:46, 19 December 15:52:14 to 16:08:10). The API stopped 7.3, 7.6 and 7.6 minutes after its last request. One short visit was billed 1,014 vCore seconds (ADR 0021).
 
 ## Cold starts
 
@@ -57,17 +64,17 @@ Time to the first answer from zero replicas, for the Web app and for an internal
 
 ## Things only Azure could answer
 
-- What are the database's real `autoPauseDelay` and `minCapacity`? I expect 60 minutes and 0.5 vCore, and ADR 0020 has what a wake-up costs then. Not read yet.
+- What are the database's real `autoPauseDelay` and `minCapacity`? Azure reports 60 minutes and 0.5 vCore, `useFreeLimit` true and `AutoPause` (13 December). But the database pauses after about 15 minutes, as Microsoft's free offer page says (ADR 0021).
 
   ```sh
   SQL=$(az sql server list -g payledger --query "[0].name" -o tsv | tr -d '\r')
   az sql db show -g payledger -s $SQL -n payledger --query "{delay:autoPauseDelay, minCapacity:minCapacity, freeLimit:useFreeLimit, atLimit:freeLimitExhaustionBehavior}" -o table
   ```
 
-- Do all apps reach zero, and does SQL pause?
+- Do all apps reach zero, and does SQL pause? Yes. Before both measurements, all three apps had 0 replicas (`ScaledToZero`) and the database was `Paused`.
 - Does an open dashboard tab keep the Web app awake?
-- Which addresses does the ingress call from?
-- Which signals reach Application Insights?
+- Which addresses does the ingress call from? They aren't in any log, because the apps don't record client addresses. The proxy check above shows that the trusted network is right.
+- Which signals reach Application Insights? Requests, dependencies (HTTP, SQL and our own spans), logs and exceptions, from all three apps. No metrics: the environment's agent doesn't take them (`infra/platform.bicep`).
 - Does the stop operation in the runbook ("Stop everything") take every app to zero replicas, and does start bring it back?
 
 ## Cost
