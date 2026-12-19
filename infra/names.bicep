@@ -39,3 +39,8 @@ var secretNames = {
   subscriberSecret: 'subscriber-secret'
   demoPassword: 'demo-password'
 }
+
+// How long SqlClient keeps trying to open one connection. A paused free database answers its first query about 61
+// seconds after the first try (two runs, docs/deploy.md), and this has to cover that one and a half times (ADR 0022).
+@export()
+var sqlConnectTimeoutSeconds = 100
