@@ -118,3 +118,9 @@ code {
     color: #c62828;
     font-size: 0.85em;
 }
+
+.login-card .login-note {
+    color: #555;
+    font-size: 0.85em;
+    margin: 1rem 0 0;
+}
