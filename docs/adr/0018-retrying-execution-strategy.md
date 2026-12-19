@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by 0022.
 
 ## Context
 
