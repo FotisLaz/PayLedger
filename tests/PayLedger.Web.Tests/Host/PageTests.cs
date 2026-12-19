@@ -104,6 +104,27 @@ public partial class PageTests
         Assert.Contains("The PayLedger API isn't answering.", html);
     }
 
+    // The API and its database were asleep while the dashboard stayed awake. The first click runs out of time, and once
+    // they are up again the next one works.
+    [Fact]
+    public async Task Api_that_wakes_up_after_the_first_click_answers_the_next_one()
+    {
+        await using var web = new WebFactory();
+        web.Api.StubToken("Customer", DateTimeOffset.UtcNow.AddHours(1));
+        web.Api.Answer(ApiStubs.AccountsPath, ApiStubs.Json(200, new { items = Array.Empty<object>() }).WithDelay(TimeSpan.FromSeconds(5)));
+        var browser = web.CreateBrowser();
+        await browser.LogInAsync();
+
+        var asleep = await browser.GetHtmlAsync("/");
+        web.Api.ResetMappings();
+        web.Api.StubAccounts();
+        var awake = await browser.GetHtmlAsync("/");
+
+        Assert.Contains("The PayLedger API isn't answering.", asleep);
+        Assert.Contains("Alice EUR", awake);
+        Assert.DoesNotContain("isn't answering", awake);
+    }
+
     [Fact]
     public async Task Api_problem_shows_its_title_and_trace_id()
     {

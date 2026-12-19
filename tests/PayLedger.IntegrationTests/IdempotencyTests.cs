@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Text;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using PayLedger.Api.Errors;
@@ -192,6 +195,96 @@ public class IdempotencyTests(ApiFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<PayLedgerDbContext>();
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.False(await db.IdempotencyRecords.AnyAsync(r => r.UserId == aliceUser.Id && r.Key == key, _ct));
+    }
+
+    // The claim's lease runs out while the request waits for a connection, and a retry with the same key takes the claim
+    // over. The first request then finds no claim with its token and moves nothing.
+    [Fact]
+    public async Task Transfer_whose_claim_is_taken_over_while_it_waits_for_a_connection_moves_money_once()
+    {
+        var hook = new AfterClaimHook();
+        await using var host = WithInterceptor(hook);
+        var (alice, source, destination) = await ArrangeAsync(host);
+        using var _ = alice;
+        var key = TestLedger.NewKey();
+        var body = TransfersApiTests.Body(source, destination, 10_00);
+        HttpResponseMessage? takeover = null;
+        hook.Arm(async () =>
+        {
+            factory.Clock.Advance(IdempotencyRecord.Lease + TimeSpan.FromSeconds(1));
+            takeover = await alice.TransferAsync(body, key);
+        });
+
+        try
+        {
+            var first = await alice.TransferAsync(body, key);
+            await AssertMovedOnceAsync(host, alice, source, key, body, first, takeover);
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+    }
+
+    // The same, but the takeover comes after the first request read its claim: its commit fails on the claim token.
+    [Fact]
+    public async Task Transfer_whose_claim_is_taken_over_after_it_read_the_claim_moves_money_once()
+    {
+        var hook = new CommandHook();
+        await using var host = WithInterceptor(hook);
+        var (alice, source, destination) = await ArrangeAsync(host);
+        using var _ = alice;
+        var key = TestLedger.NewKey();
+        var body = TransfersApiTests.Body(source, destination, 10_00);
+        HttpResponseMessage? takeover = null;
+        hook.Arm(
+            sql => sql.Contains("FROM [IdempotencyRecords]", StringComparison.Ordinal),
+            async () =>
+            {
+                factory.Clock.Advance(IdempotencyRecord.Lease + TimeSpan.FromSeconds(1));
+                takeover = await alice.TransferAsync(body, key);
+            });
+
+        try
+        {
+            var first = await alice.TransferAsync(body, key);
+            await AssertMovedOnceAsync(host, alice, source, key, body, first, takeover);
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+    }
+
+    private async Task AssertMovedOnceAsync(
+        WebApplicationFactory<Program> host,
+        HttpClient alice,
+        Guid source,
+        string key,
+        object body,
+        HttpResponseMessage first,
+        HttpResponseMessage? takeover)
+    {
+        Assert.NotNull(takeover);
+        Assert.Equal(HttpStatusCode.Created, takeover.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, first.StatusCode);
+        Assert.Equal((90_00, 90_00, 2), await host.LedgerOfAsync(source));
+
+        var replay = await alice.TransferAsync(body, key);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(await takeover.Content.ReadAsStringAsync(_ct), await replay.Content.ReadAsStringAsync(_ct));
+    }
+
+    private WebApplicationFactory<Program> WithInterceptor(IInterceptor interceptor) =>
+        factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.ConfigureDbContext<PayLedgerDbContext>(o => o.AddInterceptors(interceptor))));
+
+    private static async Task<(HttpClient Client, Guid Source, Guid Destination)> ArrangeAsync(WebApplicationFactory<Program> host)
+    {
+        var (client, _) = await host.CreateAuthenticatedClientAsync(UserRole.Customer);
+        var source = await host.CreateFundedAccountAsync(client, 100_00);
+        var destination = await client.CreateAccountAsync("Savings");
+        return (client, source.Id, destination.Id);
     }
 
     private async Task<(HttpClient Client, TestUser User, Guid Source, Guid Destination)> ArrangeAsync()
