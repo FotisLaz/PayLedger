@@ -61,6 +61,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - FakeProvider: one charge per deposit id, lookups by reference and by time window, and `FAKEPROVIDER_WEBHOOK_DROP_RATE` to lose webhooks on purpose.
 - Dropped connections and transient Azure SQL errors are retried inside the request, in every environment. A transfer whose commit went through before the connection dropped returns its stored response (ADR 0018).
 - A database that stays away gets a 503 `database-unavailable` ProblemDetails, also when Azure SQL's free allowance for the month is used up.
+- In Azure, a paused database is waited for inside one connection open for up to 100 seconds, and the login page says the first sign-in can take up to 3 minutes (ADR 0021, 0022).
 - Login limit per browser behind trusted proxies. `X-Forwarded-*` headers are ignored unless `ReverseProxy:TrustedNetworks` names the proxy (ADR 0019).
 - `dotnet PayLedger.Api.dll migrate` applies the migrations and the demo data and exits. It refuses to create a missing database.
 - Azure deployment in Bicep: Container Apps that scale to zero, Azure SQL's free offer with Entra-only sign-in, Key Vault, and alerts (ADR 0015, 0016 and 0020).
