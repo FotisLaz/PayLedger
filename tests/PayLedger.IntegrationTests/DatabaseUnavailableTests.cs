@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -5,6 +6,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -80,6 +82,47 @@ public class DatabaseUnavailableTests(ApiFactory factory)
         await AssertUnavailableAsync(response, "Try again in a moment");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
     }
+
+    // A resuming Azure database reaches our code as no error at all: SqlClient keeps trying inside one open until its
+    // Connect Timeout runs out (ADR 0022). So that timeout, not the execution strategy, decides how long a login waits.
+    [Fact]
+    public async Task Login_waits_inside_one_connection_open_for_a_database_that_comes_back()
+    {
+        var user = await factory.CreateUserAsync(UserRole.Customer);
+        await using var database = new ResumingDatabase(ConnectionString());
+        await using var host = Through(database, connectTimeoutSeconds: 15);
+        using var client = host.CreateClient();
+        var started = Stopwatch.GetTimestamp();
+
+        _ = Task.Delay(TimeSpan.FromSeconds(5), _ct).ContinueWith(_ => database.Resume(), _ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        var token = await client.GetTokenAsync(user.UserName, user.Password);
+
+        Assert.NotEmpty(token);
+        Assert.InRange(Stopwatch.GetElapsedTime(started), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public async Task Login_gets_a_503_once_the_connect_timeout_runs_out_for_a_database_that_stays_away()
+    {
+        await using var database = new ResumingDatabase(ConnectionString());
+        await using var host = Through(database, connectTimeoutSeconds: 5);
+        using var client = host.CreateClient();
+        var started = Stopwatch.GetTimestamp();
+
+        var response = await LoginAsync(client);
+
+        // SqlClient stops a little early, when its next pause of up to a second would pass the timeout.
+        Assert.True(Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(4), "The login should wait for about the whole connect timeout.");
+        await AssertUnavailableAsync(response, "Try again in a moment");
+    }
+
+    private string ConnectionString() =>
+        factory.Services.GetRequiredService<IConfiguration>()["Database:ConnectionString"]!;
+
+    private WebApplicationFactory<Program> Through(ResumingDatabase database, int connectTimeoutSeconds) =>
+        factory.WithWebHostBuilder(b => b
+            .UseSetting("Database:ConnectionString", database.ConnectionString(connectTimeoutSeconds))
+            .UseSetting("Database:ApplyMigrationsOnStartup", "false"));
 
     private static Task<HttpResponseMessage> LoginAsync(HttpClient client) =>
         client.PostAsJsonAsync("/api/v1/auth/token", new { userName = "nobody", password = "wrong" }, TestContext.Current.CancellationToken);
