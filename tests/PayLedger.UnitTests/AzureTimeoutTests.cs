@@ -8,7 +8,8 @@ namespace PayLedger.UnitTests;
 public partial class AzureTimeoutTests
 {
     private static readonly TimeSpan SlowestMeasuredResume = TimeSpan.FromSeconds(61);
-    private static readonly TimeSpan SlowestMeasuredApiStart = TimeSpan.FromSeconds(32);
+    // Measurement 3 (20 December): the token request reached the API 36.6 s after the dashboard sent it.
+    private static readonly TimeSpan SlowestMeasuredApiStart = TimeSpan.FromSeconds(37);
     private static readonly TimeSpan IngressRequestLimit = TimeSpan.FromSeconds(240);
 
     [Fact]
