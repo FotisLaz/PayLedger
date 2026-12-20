@@ -48,11 +48,11 @@ What the system does when a dependency or a client misbehaves, and the test that
 
 ## Azure SQL is paused
 
-**What fails:** nobody used the dashboard for 15 minutes after the API stopped, so the free database paused (ADR 0021). On Azure its first logins don't fail: they wait. The first query worked about 61 seconds after the first try, in two measurements.
+**What fails:** nobody used the dashboard for 15 minutes after the API stopped, so the free database paused (ADR 0021). On Azure its first logins don't fail: they wait. The first query worked about 61 seconds after the first try in two measurements, and after 48 in a third.
 
 **What the system does:**
 - SqlClient keeps trying inside one connection open for up to 100 seconds in Azure (`Connect Timeout`, ADR 0022). The dashboard's login waits up to 3 minutes (`Api:LoginTimeout`) and says so on the page, so the first sign-in is slow but works.
-- If a 40613 does arrive, EF retries it for about 86 seconds (ADR 0018).
+- If a 40613 does arrive, EF retries it for about 86 seconds (ADR 0018). On Azure it came once, in the outbox, 4 seconds after the resume, and EF retried it after 5 seconds.
 - Someone who is already signed in gets "The PayLedger API isn't answering. Try again in a moment." after 15 seconds; "Dashboard: the API and the database sleep while a user is signed in" has the details.
 - If the database still isn't back after 100 seconds, the API answers 503 `database-unavailable` with `Retry-After`.
 - A deploy's migrate job waits the same way, so it doesn't fail because nobody used the dashboard before it.
@@ -335,7 +335,7 @@ The Admin provider report also lists older, finished deposits as missing at the 
 **What fails:** nobody used the dashboard for 5 minutes, so Azure stopped its only replica. Sessions, the Data Protection keys and the transfer form's keys were in its memory.
 
 **What the system does:**
-- The next request starts a new replica, which takes a few seconds. Everyone has to sign in again. A login form that was already open fails its antiforgery check once and works after a reload.
+- The next request starts a new replica, which takes a few seconds. Everyone has to sign in again. A login form that was already open fails its antiforgery check once and works after a reload. On Azure, the first `GET /login` with a cookie from the previous process logged an antiforgery error, and the page and the sign-in after it still worked.
 - **The key of an unknown transfer is gone.** If a transfer got no answer, and the user sends the same values again after the Web app stopped, it goes out with a new Idempotency-Key. If the first one did go through, money moves twice. Check the account's history before sending it again. I don't build a fix in this step (ADR 0016).
 
 The opposite also happens: a bot, or maybe a forgotten tab, keeps the Web app awake. All month that is 13.39 EUR after the free grant. During the trial credit the worst case is that the credit runs out and the apps stop. The runbook says how to find it and stop it.
