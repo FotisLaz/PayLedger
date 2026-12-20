@@ -83,7 +83,7 @@ PayLedger is a payments and ledger backend built with .NET 10, ASP.NET Core and 
 - [x] Step 8b, WebAssembly history page: the account page runs as InteractiveAuto and calls a backend-for-frontend in WebAssembly.
 - [x] Step 9, load test: k6 scripts and one optimization with p50, p95 and RPS before and after.
 - [x] Deposit recovery, between Step 9 and 10: a worker that resolves Pending deposits and an Admin report against the provider's charges.
-- [ ] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
+- [x] Step 10, Azure: Bicep for Container Apps and Azure SQL, deployed from GitHub Actions with OIDC.
 - [ ] Step 11, docs: architecture diagram, screenshots and links to the design docs.
 
 Design docs: [ADRs](docs/adr/), [failure modes](docs/failure-modes.md), [postmortems](docs/postmortems/), [problem types](docs/problems.md), [runbook](docs/runbook.md) and [the Azure deployment](docs/deploy.md).
@@ -240,7 +240,7 @@ Three Container Apps (only the dashboard is public), Azure SQL's free serverless
 1. `az login`, `gh auth login`, then `infra/bootstrap.sh <alert-email> [region]`. It asks before each change and creates the identities, the vault with its secrets, a 1 EUR budget and the sign-in for GitHub. A free subscription may need another region than the default, `northeurope`: the script checks that the database can be created there before it creates anything, and stops if not. Mine needed `swedencentral`. Pass the same region on every run.
 2. In GitHub, create the environment `azure` (deployments from main only, you as required reviewer) and set the three variables the script prints.
 3. `infra/what-if.sh` shows what a deploy would create.
-4. Push to main. When CI passes, the Deploy workflow builds the images and waits for your approval. Before you approve the first one, set the three packages to public, once. Public can't be undone.
+4. Push to main. When CI passes, the Deploy workflow builds the images and waits for your approval. Mine were public from the first push, so there was nothing to change. The first push of a new package can fail with `denied`: rerun the failed job, and the images that are already there are skipped.
 5. Read the dashboard's address with the command in the runbook and sign in.
 
 `infra/teardown.sh` deletes everything again. `infra/teardown.sh --dry-run` only lists it.
