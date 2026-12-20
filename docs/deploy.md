@@ -1,6 +1,6 @@
 # The Azure deployment
 
-What I record while PayLedger runs on Azure. It runs for a limited time on a free account, and GitHub deletes old run logs, so the output is copied here. ADRs 0015 to 0020 explain the design. I filled the sections in from the run logs, Log Analytics and Application Insights, without addresses or ids.
+What I record while PayLedger runs on Azure. It runs for a limited time on a free account, and GitHub deletes old run logs, so the output is copied here. ADRs 0015 to 0022 explain the design. I filled the sections in from the run logs, Log Analytics and Application Insights, without addresses or ids.
 
 ## When
 
